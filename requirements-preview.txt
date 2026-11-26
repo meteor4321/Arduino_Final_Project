@@ -1,0 +1,4 @@
+numpy
+sounddevice
+moderngl>=5.12,<6
+pyglet>=2.1,<3

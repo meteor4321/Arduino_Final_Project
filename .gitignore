@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+audioshare-2.2.2-win/
+VBCABLE_Driver_Pack46/
+.codex/
+.agents/
+.aws/
+.env
+.env.*
