@@ -18,7 +18,6 @@ uniform float highlights[16];
 uniform vec3 colors[16];
 uniform vec3 background;
 uniform vec3 peak_color;
-uniform vec4 material; // bottom brightness, side shade, rim width, rim strength
 uniform vec4 style; // max height, gap, glow radius, glow strength
 uniform vec2 trail_style; // opacity, fade power
 out vec4 frag;
@@ -40,14 +39,7 @@ void main() {
         float x2 = x1 + slot - 2.0 * inset;
         float top = bottom - bars[band] * style.x * height;
         if (p.y >= top && p.x >= x1 && p.x < x2) {
-            float vertical = clamp((p.y - top) / (bottom - top), 0.0, 1.0);
-            float across = (p.x - x1) / (x2 - x1);
-            float side = 2.0 * across - 1.0;
-            float brightness = mix(1.0, material.x, vertical) * (1.0 - material.y * side * side);
-            vec3 body = mix(colors[band], peak_color, highlights[band]) * brightness;
-            float rim = material.z > 0.0
-                ? material.w * clamp(1.0 - (p.y - top) / material.z, 0.0, 1.0) : 0.0;
-            frag = vec4(mix(body, vec3(1.0), rim), 1.0);
+            frag = vec4(mix(colors[band], peak_color, highlights[band]), 1.0);
             return;
         }
     }
@@ -92,10 +84,6 @@ class GpuRenderer:
         self.program["colors"].write((np.asarray(settings.BAR_COLORS, dtype="f4") / 255).tobytes())
         self.program["background"].value = tuple(c / 255 for c in settings.BACKGROUND_RGB)
         self.program["peak_color"].value = tuple(c / 255 for c in settings.PEAK_RGB)
-        self.program["material"].value = (
-            settings.BAR_BOTTOM_BRIGHTNESS, settings.BAR_SIDE_SHADE,
-            settings.BAR_TOP_HIGHLIGHT_PX, settings.BAR_TOP_HIGHLIGHT_STRENGTH,
-        )
         self.program["style"].value = (settings.MAX_HEIGHT_RATIO, settings.BAR_GAP_PX,
                                        settings.BAR_GLOW_RADIUS_PX, settings.BAR_GLOW_STRENGTH)
         self.program["trail_style"].value = (settings.TRAIL_OPACITY, settings.TRAIL_FADE_POWER)

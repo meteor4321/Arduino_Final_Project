@@ -35,10 +35,6 @@ PEAK_FADE_SECONDS = 0.3  # 舊峰值恢復原色的時間（秒）；越大顏�
 BAR_GAP_PX = 2  # 相鄰柱子間隙（像素，>= 0）
 BAR_GLOW_STRENGTH = 0.85  # 一般柱子的光暈強度（0～1）
 BAR_GLOW_RADIUS_PX = 14  # 光暈延伸半徑（像素，>= 0）
-BAR_BOTTOM_BRIGHTNESS = 0.78  # 主柱底部亮度（0～1）；1 關閉垂直明暗，越小底部越暗。
-BAR_SIDE_SHADE = 0.08  # 主柱兩側壓暗幅度（0～1）；0 關閉，越大厚度感越強。
-BAR_TOP_HIGHLIGHT_PX = 2.0  # 頂緣高光向下延伸的像素數（>= 0）；0 關閉。
-BAR_TOP_HIGHLIGHT_STRENGTH = 0.22  # 頂緣混入白色的比例（0～1）；越大越亮。
 
 # 柱子下降後留下的彩色殘影。
 TRAIL_HOLD_SECONDS = 0.3  # 殘影的原高度停留時間（秒，>= 0）
@@ -137,23 +133,9 @@ def render_spectrum(np, width, height, levels, trails, highlights):
         if ya >= bottom or xa >= xb:
             continue
         glow = highlights[index]
-        base = np.asarray(BAR_COLORS[index], dtype=np.float32) * (1 - glow)
-        base += np.asarray(PEAK_RGB, dtype=np.float32) * glow
-        # 一維橫／縱座標廣播；不用逐像素 Python 迴圈或完整座標網格。
-        depth = (np.arange(bottom - ya, dtype=np.float32)[:, None] + 0.5)
-        vertical = np.clip(depth / (bottom - ya), 0, 1)
-        across = (np.arange(xb - xa, dtype=np.float32)[None, :] + 0.5) / (xb - xa)
-        side = 2 * across - 1
-        brightness = (1 - (1 - BAR_BOTTOM_BRIGHTNESS) * vertical) * (
-            1 - BAR_SIDE_SHADE * side * side
-        )
-        region = frame[:, ya:bottom, xa:xb]
-        np.multiply(base[:, None, None], brightness[None, ...], out=region)
-        if BAR_TOP_HIGHLIGHT_PX > 0:
-            rim = BAR_TOP_HIGHLIGHT_STRENGTH * np.clip(
-                1 - depth / BAR_TOP_HIGHLIGHT_PX, 0, 1
-            )
-            region += (255 - region) * rim[None, ...]
+        frame[:, ya:bottom, xa:xb] = (
+            np.asarray(BAR_COLORS[index]) * (1 - glow) + np.asarray(PEAK_RGB) * glow
+        )[:, None, None]
     np.rint(frame, out=frame)
     np.clip(frame, 0, 255, out=frame)
     return frame.transpose(1, 2, 0).astype(np.uint8, order="C")
