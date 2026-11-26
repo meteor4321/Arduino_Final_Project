@@ -19,7 +19,7 @@ flowchart TD
 
 ## Windows 音訊擷取
 
-1. 安裝 [VB-CABLE](https://vb-audio.com/Cable/)，確認 Windows 出現播放裝置 `CABLE Input` 和錄音裝置 `CABLE Output`。專案內附的安裝包在 `VBCABLE_Driver_Pack46/`。
+1. 安裝 [VB-CABLE](https://vb-audio.com/Cable/)，確認 Windows 出現播放裝置 `CABLE Input` 和錄音裝置 `CABLE Output`。本機安裝包可放在 `VBCABLE_Driver_Pack46/`，不納入 Git。
 2. 將 Windows 預設播放裝置設為 `CABLE Input`，並確認音樂播放器或瀏覽器也輸出到這個裝置。如果先前在音量混音程式裡指定過個別應用程式的輸出，請一併檢查。
 3. 在手機開啟 USB 偵錯，接上資料線，解鎖並允許這台電腦偵錯。開啟 `audioshare-2.2.2-win/audioshare.exe`，選擇手機並連線，再在電腦播放測試音，確認手機喇叭有聲。AudioShare 內附 ADB 與 Android 端程式。 [AudioShare 官方說明](https://github.com/ysbing/AudioShare/blob/main/docs/README.zh-CN.md)
 4. 確認 `CABLE Output` 有輸入，再執行下列指令測試 Python 擷取與頻譜預覽。兩支測試程式都會尋找 `CABLE Output`。如果有多個同名裝置，可用 `--list` 查索引，再用 `--device` 指定。
@@ -88,12 +88,12 @@ TFT 控制器已確認為 **ST7735S**，介面為 SPI。[ST7735S 資料表](http
 
 ## 本機頻譜預覽（GPU）
 
-`test_spectrum_bars.py` 預設使用 ModernGL 與 pyglet，在 GPU 上繪製彩虹柱、光暈及透明漸層殘影。FFT、柱高平滑與殘影狀態仍由 CPU 計算；畫面不再逐幀從 CPU 傳送整張像素圖。需要支援 OpenGL 3.3 的顯示驅動。
-
+`test_spectrum_bars.py` 預設在 Qt 桌面視窗內使用 Three.js 的物理透射材質，與網頁預覽共用 `glass-prototype/scene.js`。FFT、柱高平滑、峰值漸白與殘影仍由 Python 計算，透過本機 IPC 傳送 16 頻帶狀態。啟動後不需要外部瀏覽器，也不連外載入材質或套件。
 安裝預覽依賴（使用專案虛擬環境）：
 
 ```powershell
 uv pip install --python .\.venv\Scripts\python.exe -r requirements-preview.txt
+npm --prefix glass-prototype ci
 ```
 
 ```powershell
@@ -103,16 +103,31 @@ uv pip install --python .\.venv\Scripts\python.exe -r requirements-preview.txt
 # 定頻測試
 .\.venv\Scripts\python.exe test_spectrum_bars.py --tone 1000
 
+# 舊 ModernGL 材質比較
+.\.venv\Scripts\python.exe test_spectrum_bars.py --renderer moderngl
+
 # 保留的 CPU 預覽
 .\.venv\Scripts\python.exe test_spectrum_bars.py --renderer cpu
 ```
 
-啟動時會在終端列出 OpenGL 繪圖裝置，畫面右上以加大字體與深色底板顯示 FPS。GPU 與 CPU 預覽共用 `test_spectrum_bars.py` 頂部的柱高、光暈、殘影參數。這項變更僅影響本機預覽。
+畫面右上顯示 FPS。拖曳可旋轉視角、滾輪可縮放；下方按鈕可切換正面／斜側、暫停畫面及開啟折射格線。GPU 與 CPU 預覽共用音訊、柱高及殘影的時間參數。
 
+### 主柱玻璃效果
+
+桌面與[網頁材質預覽](glass-prototype/README.md)使用同一份場景程式、sRGB 頻帶配色及材質預設。網頁採模擬訊號，桌面採 CABLE Output 的真實音訊，兩邊都包含倒角玻璃、程序化攝影棚反射、體積透色、色散及 HDR Bloom。預設從右側俯視，地面只畫一層半透明主柱色殘像，位於 XZ 平面，與沿 +Y 生長的主柱垂直 90°，隨柱高朝前伸縮；邊界柔化並朝末端淡出，不重複投影玻璃反光與垂直拖尾。`GLASS_FLOOR_LENGTH` 控制倒影長度倍率。
+
+殘影放在玻璃後方，保留原本的保持時間及下降速度；`GLASS_TRAIL_GAIN` 可獨立提高亮度。垂直殘影可被玻璃折射，地面只保留單層主柱色殘像。`GLASS_BEVEL` 預設為柱寬的 3.5%，避免寬框遮住主柱。
+
+`test_spectrum_bars.py` 的玻璃參數均附中文註解，調整後重新啟動。完整說明見[參數說明](docs/PARAMETERS.md#主柱玻璃材質本機預覽)。`BAR_GLASS_ENABLED = False` 可回到原本的 ModernGL 實心柱；`--renderer moderngl` 保留手寫近似材質供比較，CPU 保留早期簡化材質。這兩種舊模式不代表共用 Three.js 材質的外觀。
+
+PySide6 僅安裝於專案虛擬環境。內部資產伺服器只綁定 `127.0.0.1` 的隨機連接埠，視窗結束時一併停止；瀏覽資料使用記憶體 profile。
 ## 檔案配置
 
 - `test_spectrum_bars.py`：本機頻譜預覽入口。
-- `spectrum_gpu.py`：GPU 繪圖模組。
+- `spectrum_webgl.py`：Qt 桌面視窗、本機資產服務及即時音訊狀態橋接。
+- `glass-prototype/scene.js`：桌面與網頁共用的玻璃材質、攝影機、殘影、朝前伸縮的地面投影與 HDR Bloom。
+- `spectrum_gpu.py`：保留的 ModernGL 視窗與實心繪圖。
+- `spectrum_glass.py`：保留的 ModernGL 手寫近似玻璃，供舊版比較。
 - `test_vb_cable.py`：VB-CABLE 裝置列舉、RMS／峰值診斷；頻譜預覽也會匯入其中的 `cable_inputs` 與 `input_format`，因此需要保留。
 - `requirements-preview.txt`：預覽所需套件。
 - [docs/PROGRESS.md](docs/PROGRESS.md)：開發進度與驗收條件。
@@ -120,5 +135,5 @@ uv pip install --python .\.venv\Scripts\python.exe -r requirements-preview.txt
 - [docs/Keywords.txt](docs/Keywords.txt)：視覺效果發想。
 - `assets/`：架構圖與預覽圖片。
 - `scripts/legacy/start-scrcpy-audio.bat`：舊 scrcpy 音訊路徑，保留供比較；目前流程使用 AudioShare。
-- `audioshare-2.2.2-win/`、`VBCABLE_Driver_Pack46/`：第三方工具與驅動安裝包。
+- `audioshare-2.2.2-win/`、`VBCABLE_Driver_Pack46/`：本機第三方工具與驅動安裝包，由 `.gitignore` 排除，上傳儲存庫不包含這些軟體。
 - `.venv/`、`__pycache__/`：本機 Python 環境與執行快取。

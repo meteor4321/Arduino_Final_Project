@@ -18,6 +18,9 @@ uniform float highlights[16];
 uniform vec3 colors[16];
 uniform vec3 background;
 uniform vec3 peak_color;
+uniform bool glass_enabled;
+uniform vec4 glass; // opacity, reflection strength, position, half width
+uniform vec4 glass_edges; // side width, side strength, top width, top strength
 uniform vec4 style; // max height, gap, glow radius, glow strength
 uniform vec2 trail_style; // opacity, fade power
 out vec4 frag;
@@ -39,7 +42,21 @@ void main() {
         float x2 = x1 + slot - 2.0 * inset;
         float top = bottom - bars[band] * style.x * height;
         if (p.y >= top && p.x >= x1 && p.x < x2) {
-            frag = vec4(mix(colors[band], peak_color, highlights[band]), 1.0);
+            vec3 body = mix(colors[band], peak_color, highlights[band]);
+            if (glass_enabled) {
+                float width = x2 - x1;
+                float depth = p.y - top;
+                float vertical = depth / (bottom - top);
+                float reflection = clamp(1.0 - abs((p.x - x1) / width - glass.z) / max(glass.w, 0.001), 0.0, 1.0);
+                reflection = reflection * reflection * (3.0 - 2.0 * reflection) * glass.y;
+                float edge = glass_edges.x > 0.0 ? glass_edges.y * clamp(
+                    1.0 - min(p.x - x1, x2 - p.x) / glass_edges.x, 0.0, 1.0) : 0.0;
+                float rim = glass_edges.z > 0.0 ? glass_edges.w * clamp(
+                    1.0 - depth / glass_edges.z, 0.0, 1.0) : 0.0;
+                float light = 1.0 - (1.0 - reflection * (1.0 - 0.15 * vertical)) * (1.0 - edge) * (1.0 - rim);
+                body = mix(mix(background, body, glass.x), vec3(1.0), light);
+            }
+            frag = vec4(body, 1.0);
             return;
         }
     }
@@ -47,7 +64,7 @@ void main() {
     // 每個像素只需處理附近柱子的光暈，避免遍歷全畫面各頻帶。
     int first = max(0, int(floor((p.x - 18.0 - radius) / slot)));
     int last = min(15, int(floor((p.x - 18.0 + radius) / slot)));
-    for (int i = first; i <= last; i++) {
+    for (int i = first; i <= last && style.z > 0.0; i++) {
         if (bars[i] <= 0.0) continue;
         float x1 = 18.0 + slot * float(i) + inset;
         float x2 = x1 + slot - 2.0 * inset;
@@ -56,7 +73,8 @@ void main() {
         float dy = max(top - p.y, 0.0);
         float distance = length(vec2(dx, dy));
         float strength = mix(style.w, 1.0, highlights[i]);
-        float alpha = 0.65 * strength * exp(-3.0 * pow(distance / radius, 2.0));
+        float normalized_distance = distance / radius;
+        float alpha = 0.65 * strength * exp(-3.0 * normalized_distance * normalized_distance);
         alpha *= clamp(1.0 - distance / radius, 0.0, 1.0);
         color = mix(color, mix(colors[i], peak_color, highlights[i]), alpha);
     }
@@ -76,7 +94,7 @@ void main() {
 """
 
 
-class GpuRenderer:
+class FlatGpuRenderer:
     def __init__(self, ctx, np, settings):
         self.ctx, self.np, self.settings = ctx, np, settings
         self.program = ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=FRAGMENT_SHADER)
@@ -84,6 +102,15 @@ class GpuRenderer:
         self.program["colors"].write((np.asarray(settings.BAR_COLORS, dtype="f4") / 255).tobytes())
         self.program["background"].value = tuple(c / 255 for c in settings.BACKGROUND_RGB)
         self.program["peak_color"].value = tuple(c / 255 for c in settings.PEAK_RGB)
+        self.program["glass_enabled"].value = settings.BAR_GLASS_ENABLED
+        self.program["glass"].value = (
+            settings.GLASS_OPACITY, settings.GLASS_REFLECTION_STRENGTH,
+            settings.GLASS_REFLECTION_POSITION, settings.GLASS_REFLECTION_WIDTH,
+        )
+        self.program["glass_edges"].value = (
+            settings.GLASS_EDGE_PX, settings.GLASS_EDGE_STRENGTH,
+            settings.GLASS_TOP_PX, settings.GLASS_TOP_STRENGTH,
+        )
         self.program["style"].value = (settings.MAX_HEIGHT_RATIO, settings.BAR_GAP_PX,
                                        settings.BAR_GLOW_RADIUS_PX, settings.BAR_GLOW_STRENGTH)
         self.program["trail_style"].value = (settings.TRAIL_OPACITY, settings.TRAIL_FADE_POWER)
@@ -104,13 +131,31 @@ class GpuRenderer:
         self.program.release()
 
 
+class GpuRenderer:
+    """玻璃使用 HDR 立體管線；關閉玻璃可回到原本的實心繪圖。"""
+
+    def __init__(self, ctx, np, settings):
+        if settings.BAR_GLASS_ENABLED:
+            from spectrum_glass import GlassRenderer
+            self.renderer = GlassRenderer(ctx, np, settings)
+        else:
+            self.renderer = FlatGpuRenderer(ctx, np, settings)
+
+    def draw(self, size, framebuffer, state):
+        self.renderer.draw(size, framebuffer, state)
+
+    def release(self):
+        self.renderer.release()
+
+
 def show_gpu_chart(spectrum, source, blocks, tone_levels, settings):
     import moderngl
     import pyglet
 
     pyglet.options["shadow_window"] = False
     config = pyglet.gl.Config(double_buffer=True, major_version=3, minor_version=3)
-    window = pyglet.window.Window(860, 400, caption="16 柱頻譜 — GPU", resizable=True,
+    initial_size = (1180, 680) if settings.BAR_GLASS_ENABLED else (860, 400)
+    window = pyglet.window.Window(*initial_size, caption="16 柱頻譜 — GPU", resizable=True,
                                    config=config, vsync=True)
     window.set_minimum_size(680, 290)
     renderer = None
@@ -162,9 +207,14 @@ def show_gpu_chart(spectrum, source, blocks, tone_levels, settings):
             renderer.draw((window.width, window.height), window.get_framebuffer_size(), state)
             header.y = window.height - 12
             header.draw()
+            if settings.BAR_GLASS_ENABLED:
+                from spectrum_glass import band_label_positions
+                positions = band_label_positions((window.width, window.height), settings)
+            else:
+                positions = [(18 + (window.width-36)/settings.BAND_COUNT*(i+.5), 42)
+                             for i in range(settings.BAND_COUNT)]
             for i,label in enumerate(labels):
-                label.x = 18 + (window.width-36)/settings.BAND_COUNT*(i+.5)
-                label.y = 42
+                label.x, label.y = positions[i]
                 label.draw()
             if state.peak is None:
                 footer.text = "目前無明顯訊號"

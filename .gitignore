@@ -8,3 +8,5 @@ VBCABLE_Driver_Pack46/
 .aws/
 .env
 .env.*
+node_modules/
+.npm-cache/

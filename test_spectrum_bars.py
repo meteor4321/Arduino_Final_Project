@@ -36,6 +36,41 @@ BAR_GAP_PX = 2  # 相鄰柱子間隙（像素，>= 0）
 BAR_GLOW_STRENGTH = 0.85  # 一般柱子的光暈強度（0～1）
 BAR_GLOW_RADIUS_PX = 14  # 光暈延伸半徑（像素，>= 0）
 
+# 本機 GPU 發光玻璃：桌面與網頁共用 Three.js 場景；修改後重新啟動。
+GLASS_ROUGHNESS = 0.12  # 表面粗糙度（0～1）；越小反光越清晰，越大越接近磨砂。
+GLASS_IOR = 1.50  # 折射率（1～2.2）；1 不偏折，1.5 可明顯看見倒角的背景扭曲。
+GLASS_DEPTH = 1.00  # 柱深相對於原型單位的倍率（> 0）；越大頂面與側邊厚度越明顯。
+GLASS_ATTENUATION_DISTANCE = 1.20  # 透色距離（> 0）；越小，穿過玻璃後的顏色越深。
+GLASS_DISPERSION = 0.20  # 色散強度（0～0.5）；折射率大於 1 時增加 RGB 折射方向的差異。
+GLASS_EXPOSURE = 1.10  # HDR 曝光（> 0）；越大整體越亮，與網頁共用 ACES 色調映射及 sRGB 輸出。
+GLASS_EMISSION = 0.80  # 玻璃發光（>= 0）；越高越明亮，正面亮度另由 GLASS_BODY_EMISSION 控制。
+GLASS_ENVIRONMENT = 0.80  # 中性白棚燈強度（>= 0）；越大表面與背面反光越明顯。
+GLASS_BEVEL = 0.035  # 倒角半徑占柱寬比例（0.01～0.20）；小值為細亮邊，避免粗框搶走柱身。
+GLASS_BACKDROP_LIGHT = 0.60  # 柱後中性格線與窄柔光亮度（>= 0）；提供透明／折射參照，0 關閉。
+GLASS_BODY_EMISSION = 0.12  # 正面自發光占比（>= 0）；保留柱身彩光，過高會遮住透射與反光。
+GLASS_CAMERA_YAW = 20.0  # 左右觀看角度（度，-55～55）；0 正面，正值從右側看，可見柱側面。
+GLASS_CAMERA_PITCH = 12.0  # 俯視角度（度，3～45）；越高越能看見頂面與平貼地面的倒影。
+GLASS_FLOOR_REFLECTION = 0.22  # 單層地面殘像不透明度（0～1）；0 關閉，越小越透明。
+GLASS_FLOOR_LENGTH = 1.50  # 地面倒影長度／主柱高度（> 0）；倒影平貼地面朝前伸縮，1 等長，越大越長。
+GLASS_FLOOR_FADE = 3.0  # 倒影亮度衰減距離（場景單位，> 0）；越大遠端越亮，不改實際長度。
+GLASS_FLOOR_ROUGHNESS = 0.65  # 地面殘像邊界柔化（0～1）；越大左右與末端越模糊，不影響主柱。
+GLASS_TRAIL_GAIN = 1.40  # GPU 殘影亮度倍率（>= 0）；1 沿用原透明度，調高可加強拖尾，不改時間與高度。
+GLASS_RENDER_SCALE = 1.0  # 主場景解析度倍率（1～2）；預設已有抗鋸齒，調高增加細節與 GPU 負擔。
+BLOOM_STRENGTH = 0.20  # 光暈強度（>= 0）；0 關閉 Bloom，仍保留柱子發光。
+BLOOM_RADIUS = 0.40  # 光暈擴散（0～1）；越大越柔和，影響多尺度模糊的範圍。
+BLOOM_THRESHOLD = 0.55  # 光暈門檻（>= 0，HDR 線性亮度）；越低越容易產生光暈。
+
+# CPU 保留的簡化玻璃參數；新版 GPU 使用上方的立體玻璃及 HDR Bloom。
+BAR_GLASS_ENABLED = True  # True 啟用玻璃；False 回到原本的實心色塊，方便比較效能與外觀。
+GLASS_OPACITY = 0.72  # 玻璃底色濃度（0～1）；越小越接近背景、越通透，越大彩色越濃。
+GLASS_REFLECTION_STRENGTH = 0.25  # 寬反光帶的亮度（0～1）；越大越接近白色。
+GLASS_REFLECTION_POSITION = 0.30  # 反光帶中心（0～1）；0 靠左，1 靠右。
+GLASS_REFLECTION_WIDTH = 0.30  # 反光帶半寬占柱寬的比例（> 0）；越大反光越寬。
+GLASS_EDGE_PX = 1.5  # 左右玻璃亮邊寬度（像素，>= 0）；0 關閉亮邊。
+GLASS_EDGE_STRENGTH = 0.35  # 左右亮邊混入白色的比例（0～1）；越大邊緣越明顯。
+GLASS_TOP_PX = 1.5  # 頂部亮邊向下延伸的寬度（像素，>= 0）；0 關閉。
+GLASS_TOP_STRENGTH = 0.40  # 頂部亮邊混入白色的比例（0～1）；越大柱頂越亮。
+
 # 柱子下降後留下的彩色殘影。
 TRAIL_HOLD_SECONDS = 0.3  # 殘影的原高度停留時間（秒，>= 0）
 TRAIL_RELEASE_SECONDS = 1  # 停留結束後的下降時間常數（秒，> 0）；越大殘影下降越慢。
@@ -43,8 +78,8 @@ TRAIL_OPACITY = 0.65  # 殘影最大不透明度（0～1）；0 看不見，1 �
 TRAIL_FADE_POWER = 0.7  # 殘影垂直漸層的次方（> 0）；越大上半部越透明，越小整段越明顯。
 
 # 顏色使用 (紅, 綠, 藍)，每個通道介於 0～255；0x10 等寫法是十六進位。
-BACKGROUND_RGB = (0x10, 0x18, 0x20)  # 圖表背景色；三個通道一起調大會更亮。
-PEAK_RGB = (255, 255, 255)  # 峰值目標色；主柱變白時仍保留底部及兩側的明暗。
+BACKGROUND_RGB = (0x03, 0x06, 0x09)  # 暗色圖表背景；三個通道一起調大會更亮。
+PEAK_RGB = (255, 255, 255)  # 峰值目標色；玻璃會保留透光底色及表面反光。
 # 各柱由低頻紅色 → 橙、黃、綠、青、藍 → 高頻紫色。
 # 下方 HSV 的 0.78 是終點色相（0～1），0.8 是飽和度（越小越灰），0.95 是亮度（越小越暗）。
 BAR_COLORS = tuple(
@@ -53,6 +88,28 @@ BAR_COLORS = tuple(
     ))
     for index in range(BAND_COUNT)
 )
+
+
+def shade_glass(np, base, width, height):
+    """用一維反光輪廓廣播出玻璃表面；輸出仍不透明，無需額外背景繪製。"""
+    x = np.arange(width, dtype=np.float32)[None, :] + 0.5
+    depth = np.arange(height, dtype=np.float32)[:, None] + 0.5
+    vertical = depth / height
+    reflection = np.clip(
+        1 - np.abs(x / width - GLASS_REFLECTION_POSITION) / max(GLASS_REFLECTION_WIDTH, 0.001), 0, 1
+    )
+    # 平滑反光帶，避免線性漸層中心出現尖銳折線。
+    reflection = reflection * reflection * (3 - 2 * reflection)
+    reflection *= GLASS_REFLECTION_STRENGTH
+    edge = GLASS_EDGE_STRENGTH * np.clip(
+        1 - np.minimum(x, width - x) / max(GLASS_EDGE_PX, 0.001), 0, 1
+    ) if GLASS_EDGE_PX > 0 else np.zeros_like(x)
+    rim = GLASS_TOP_STRENGTH * np.clip(
+        1 - depth / max(GLASS_TOP_PX, 0.001), 0, 1
+    ) if GLASS_TOP_PX > 0 else np.zeros_like(depth)
+    light = 1 - (1 - reflection * (1 - 0.15 * vertical)) * (1 - edge) * (1 - rim)
+    tint = np.asarray(BACKGROUND_RGB, dtype=np.float32) * (1 - GLASS_OPACITY) + base * GLASS_OPACITY
+    return tint[:, None, None] + (255 - tint[:, None, None]) * light[None, ...]
 
 
 def render_spectrum(np, width, height, levels, trails, highlights):
@@ -133,9 +190,12 @@ def render_spectrum(np, width, height, levels, trails, highlights):
         if ya >= bottom or xa >= xb:
             continue
         glow = highlights[index]
+        base = (np.asarray(BAR_COLORS[index], dtype=np.float32) * (1 - glow)
+                + np.asarray(PEAK_RGB, dtype=np.float32) * glow)
         frame[:, ya:bottom, xa:xb] = (
-            np.asarray(BAR_COLORS[index]) * (1 - glow) + np.asarray(PEAK_RGB) * glow
-        )[:, None, None]
+            shade_glass(np, base, xb - xa, bottom - ya)
+            if BAR_GLASS_ENABLED else base[:, None, None]
+        )
     np.rint(frame, out=frame)
     np.clip(frame, 0, 255, out=frame)
     return frame.transpose(1, 2, 0).astype(np.uint8, order="C")
@@ -298,8 +358,8 @@ def main():
         help="用程式產生的測試音畫頻譜，預設 1000 Hz",
     )
     mode.add_argument("--device", type=int, help="指定 CABLE Output 的輸入索引")
-    parser.add_argument("--renderer", choices=("gpu", "cpu"), default="gpu",
-                        help="預覽繪圖方式，預設 gpu；cpu 使用 Tkinter")
+    parser.add_argument("--renderer", choices=("gpu", "moderngl", "cpu"), default="gpu",
+                        help="gpu：本機 Three.js 物理玻璃；moderngl：舊版材質比較；cpu：Tkinter")
     args = parser.parse_args()
     if args.tone is not None and not MIN_HZ <= args.tone < MAX_HZ:
         parser.error(f"測試頻率需介於 {MIN_HZ} Hz（含）和 {MAX_HZ} Hz（不含）")
@@ -347,10 +407,14 @@ def main():
             tone_levels = spectrum.levels(samples)
 
         with stream:
-            if args.renderer == "gpu":
+            if args.renderer in ("gpu", "moderngl"):
                 try:
-                    from spectrum_gpu import show_gpu_chart
-                    show_gpu_chart(spectrum, source, blocks, tone_levels, sys.modules[__name__])
+                    if args.renderer == "gpu" and BAR_GLASS_ENABLED:
+                        from spectrum_webgl import show_webgl_chart
+                        show_webgl_chart(spectrum, source, blocks, tone_levels, sys.modules[__name__])
+                    else:
+                        from spectrum_gpu import show_gpu_chart
+                        show_gpu_chart(spectrum, source, blocks, tone_levels, sys.modules[__name__])
                 except (ImportError, OSError, RuntimeError) as error:
                     raise RuntimeError(
                         f"GPU 預覽失敗：{error}。請安裝 requirements-preview.txt 中的套件；"
