@@ -12,7 +12,7 @@ flowchart TD
     Out -->|"VB-CABLE"| In["CABLE Output"]
     In -->|"PCM 音訊"| Python["Python 頻譜分析"]
     Python -->|"USB 序列埠"| ESP32["ESP32 NodeMCU-32S"]
-    ESP32 -->|"SPI"| TFT["TFT（ST7735S）"]
+    ESP32 -->|"SPI"| TFT["TFT（ST7789，240×320）"]
 ```
 
 手機和 ESP32 各用一條資料線接到電腦。AudioShare 透過 ADB 傳送播放音訊，ESP32 則透過 USB 序列埠接收頻帶強度。
@@ -32,7 +32,7 @@ flowchart TD
    python -m serial.tools.list_ports
    ```
 
-預覽的前四根柱子依序是 60–100、100–150、150–220、220–320 Hz。要單獨確認各柱，可在指令後加上 `--tone 80`，再依序改用 125、180、265 Hz。
+預覽的前四根柱子依序是 25–60、60–100、100–160、160–320 Hz（`test_spectrum_bars.py` 的 `BASS_EDGES_HZ`）。要單獨確認各柱，可在指令後加上 `--tone 40`，再依序改用 80、125、225 Hz。測試音須介於 25 Hz 和 16 kHz 之間。
 
 若只有 Python 收到訊號，先確認 AudioShare 已連線，再檢查電腦播放器的輸出裝置。測試時可暫停其他也輸出到 `CABLE Input` 的應用程式，避免混入測試音。
 
@@ -43,97 +43,103 @@ flowchart TD
 | 項目 | 初始設定 |
 | --- | --- |
 | Python 音訊輸入 | `sounddevice.InputStream` 選 `CABLE Output`，優先以 48 kHz 雙聲道、`float32` 讀取。若裝置需用其他取樣率，按實際值計算 FFT 頻率。 |
-| 頻譜 | 對最新 2,048 個樣本套用 Hann 窗，做實數 FFT。雙聲道可先各自計算頻點功率再平均。將功率彙整到 16 個頻帶，60–320 Hz 指定四帶，其餘 12 帶從 320 Hz 到 16 kHz 採對數切分，上限不超過實際取樣率的一半。 |
-| 強度 | 以固定的分貝範圍換算到 0–255，依低頻到高頻排列。靜音送全零，FFT 程式可先用 RMS 及固定頻率測試音驗證。 |
-| USB 序列埠 | 115200 baud、8N1。每行是 ASCII 字母 `S` 加 16 個逗號分隔的整數，以 LF（`\n`）結束，每秒先送約 30 行。 |
-| ESP32 | 每收到一整行，檢查前綴、欄位數和 0–255 範圍。只繪製最新的有效資料，更新有變化的柱狀區域。若連續 500 ms 未收到有效資料，將柱狀圖清零。 |
+| 頻譜 | 每收到 512 個新樣本（`HOP_SIZE`），就對最新 4,096 個樣本（`FFT_SIZE`）套用 Hann 窗做實數 FFT。雙聲道各自計算頻點功率再平均。將功率彙整到 16 個頻帶，25–320 Hz 指定四帶（分界 25、60、100、160、320 Hz），其餘 12 帶從 320 Hz 到 16 kHz 採對數切分，上限不超過實際取樣率的一半。 |
+| 強度 | 以固定的分貝範圍換算到 0–255，依低頻到高頻排列。電腦預覽目前以 -55 dB 為柱高零點、-30 dB 為滿格（`MIN_DB`、`MAX_DB`），序列埠輸出可沿用同一範圍。靜音送全零，FFT 程式可先用 RMS 及固定頻率測試音驗證。 |
+| USB 序列埠 | 115200 baud、8N1。每幀一個 52 位元組的二進位封包：同步碼 `A5 5A`、序號 1 B、柱高 16 B、殘影高度 16 B、峰值漸白程度 16 B（皆為 0–255，由低頻到高頻），最後是 CRC-8（多項式 0x07）。預覽每 16 ms 送一幀，約 3.3 KB/s，115200 baud 約可傳 11.5 KB/s。格式定義在 `tft_spec.py`。 |
+| ESP32 | 逐位元組尋找同步碼，收滿 52 B 後驗證 CRC，錯誤就丟棄並重新同步。只繪製最新的有效封包，並只重畫數值有變的柱子。若連續 500 ms 未收到有效資料，將柱狀圖清零。 |
 
-序列埠範例中的 16 個值對應由低到高的頻帶，換行符號不寫成可見的反斜線與字母。
-
-```text
-S,4,20,45,90,128,150,180,210,240,255,180,120,80,40,20,5
-```
+舊版規劃的 ASCII 格式（`S,4,20,...`）已改為上述二進位封包，因為除了柱高，還要傳殘影高度與峰值漸白程度，TFT 才能畫出和預覽相同的畫面。
 
 上傳韌體前，先讓 Python 釋放 COM 埠。執行頻譜程式前，關閉 Arduino IDE 的序列監控視窗，避免兩邊同時占用相同埠。
 
 ## ESP32 與 TFT
 
-TFT 控制器已確認為 **ST7735S**，介面為 SPI。[ST7735S 資料表](https://cdn.sparkfun.com/assets/9/0/2/5/8/ST7735S_v1.1.pdf) 顯示，控制器的顯示記憶體為 132 × 162。先前記錄的 240 × 320 與此規格不符，面板的有效解析度須以模組規格或實測確認。接線前請核對模組腳位、供電與背光額定值。
+TFT 為 2.4 吋 **ST7789** 模組，解析度 240 × 320（依背板絲印確認），介面為 SPI。板上標示的 `SCL`、`SDA` 是 SPI 的時脈與資料線，不是 I2C。各腳位用途與 CS 能否接 GND 的說明見 [TFT 腳位筆記](docs/TFT_WIRING.md)。
 
-下表是 **3.3 V SPI 模組的候選接線**，GPIO 編號以 NodeMCU-32S 板上標示為準。
+下表是目前採用的接線，GPIO 編號以 NodeMCU-32S 板上標示為準。
 
-| TFT 腳位常見標示 | NodeMCU-32S | 用途 |
+| TFT 腳位 | NodeMCU-32S | 用途 |
 | --- | --- | --- |
 | `GND` | `GND` | 共地 |
-| `VCC` | `3V3` | 模組規格允許 3.3 V 供電時使用 |
-| `SCK` / `SCL` / `CLK` | GPIO18 | SPI 時脈 |
-| `MOSI` / `SDA` / `DIN` | GPIO23 | SPI 資料，部分模組以 SDA 標示 |
-| `CS` | GPIO27 | 晶片選擇，無引出腳位時按模組規格設定 |
-| `DC` / `A0` | GPIO26 | 選擇資料或指令 |
-| `RST` / `RES` | GPIO25 | 顯示器重置 |
-| `BL` / `BLK` / `LED` | 依模組規格 | 先確認是背光供電還是控制腳，以及是否已有電阻或驅動電路 |
+| `VCC` | `3V3` | 模組供電；板上有穩壓 IC 也可接 5 V，不確定時接 3.3 V |
+| `SCL` | GPIO18 | SPI 時脈（SCK），VSPI 硬體預設腳位，建議不換 |
+| `SDA` | GPIO23 | SPI 資料（MOSI），VSPI 硬體預設腳位，建議不換 |
+| `RES` / `RESET` | GPIO25 | 硬體重置 |
+| `DC` | GPIO26 | 低電位為指令，高電位為像素資料 |
+| `CS` | GPIO27 | 晶片選擇，拉低時才接收資料 |
+| `BL` / `BLK` | `3V3` 或 GPIO32 | 背光；接 3.3 V 常亮，接 GPIO 可用 PWM 調亮度 |
 
-只繪圖時，SPI 通常只需由 ESP32 向 TFT 傳資料。可在 Arduino IDE 使用 Adafruit ST7735 and ST7789 Library 的 ST7735 範例，依接線設定腳位，並依模組規格選擇對應的 `initR(...)` 初始化設定。先測純色與文字，再檢查方向、色序、反相與畫面邊界，確認有效寬高和是否需要調整偏移。
+只繪圖時，SPI 只需由 ESP32 向 TFT 傳資料，不需要 MISO。可在 Arduino IDE 使用 Adafruit ST7735 and ST7789 Library，以 `Adafruit_ST7789` 類別依接線設定腳位，並用 `tft.init(240, 320)` 初始化。先測純色與文字，再檢查方向、色序、反相與畫面邊界，確認有效寬高和是否需要調整偏移。
 
 ## 開發與驗收
 
-先確認手機外放和 Python 頻譜預覽都收到測試音，再驗證序列埠收包和 TFT 繪圖。48 kHz 下，2,048 個樣本涵蓋約 43 ms。要量實際的聲畫時間差，可在電腦播放短促測試音，用另一支手機同時錄下外放聲音和畫面，記錄畫面是早到還是晚到。先量 Python 預覽，TFT 接上後再用同樣方式重測。測試狀態與通過條件見 [PROGRESS.md](docs/PROGRESS.md)。
+先確認手機外放和 Python 頻譜預覽都收到測試音，再驗證序列埠收包和 TFT 繪圖。48 kHz 下，FFT 的 4,096 個樣本涵蓋約 85 ms，每 512 個樣本（約 10.7 ms）更新一次。要量實際的聲畫時間差，可在電腦播放短促測試音，用另一支手機同時錄下外放聲音和畫面，記錄畫面是早到還是晚到。先量 Python 預覽，TFT 接上後再用同樣方式重測。測試狀態與通過條件見 [PROGRESS.md](docs/PROGRESS.md)。
 
 ## 參考資料
 
 - [AudioShare 官方說明](https://github.com/ysbing/AudioShare/blob/main/docs/README.zh-CN.md) · [ADB 與 USB 偵錯](https://developer.android.com/tools/adb)
 - [VB-Audio VB-CABLE](https://vb-audio.com/Cable/) · [Windows 應用程式音訊輸出設定](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows) · [python-sounddevice 使用文件](https://python-sounddevice.readthedocs.io/)
-- [Ai-Thinker NodeMCU-32S 規格書](https://robu-prod-media.s3.ap-south-1.amazonaws.com/uploads/2019/12/Ai-Thinker-NodeMCU-32S-ESP32-Development-Board.pdf) · [Adafruit ST7735 測試範例](https://github.com/adafruit/Adafruit-ST7735-Library/blob/master/examples/graphicstest/graphicstest.ino)
+- [Ai-Thinker NodeMCU-32S 規格書](https://robu-prod-media.s3.ap-south-1.amazonaws.com/uploads/2019/12/Ai-Thinker-NodeMCU-32S-ESP32-Development-Board.pdf) · [Adafruit ST7735／ST7789 測試範例](https://github.com/adafruit/Adafruit-ST7735-Library/blob/master/examples/graphicstest/graphicstest.ino)
 
 
-## 本機頻譜預覽（GPU）
+## TFT 忠實預覽
 
-`test_spectrum_bars.py` 預設在 Qt 桌面視窗內使用 Three.js 的物理透射材質，與網頁預覽共用 `glass-prototype/scene.js`。FFT、柱高平滑、峰值漸白與殘影仍由 Python 計算，透過本機 IPC 傳送 16 頻帶狀態。啟動後不需要外部瀏覽器，也不連外載入材質或套件。
-安裝預覽依賴（使用專案虛擬環境）：
-
-```powershell
-uv pip install --python .\.venv\Scripts\python.exe -r requirements-preview.txt
-npm --prefix glass-prototype ci
-```
+`test_spectrum_bars.py` 會開一個模擬 ST7789 的視窗：畫面固定為橫向 320×240（`setRotation(1)`），以 RGB565 色彩、整數倍最近鄰放大顯示，只使用 TFT 實際會用的繪圖指令（`fillScreen`、`fillRect`、`drawFastHLine`、`drawPixel`）。每一幀都先編成要送給 ESP32 的封包，再解碼交給與韌體相同的繪圖函式，所以預覽看到的就是 TFT 收到同一個封包後應該畫出的像素。
 
 ```powershell
-# 即時音訊，預設 GPU；可搭配 --device 指定裝置
-.\.venv\Scripts\python.exe test_spectrum_bars.py
+python -m pip install -r requirements.txt
 
-# 定頻測試
-.\.venv\Scripts\python.exe test_spectrum_bars.py --tone 1000
+# 即時音訊（CABLE Output），預設放大 3 倍
+python test_spectrum_bars.py
 
-# 舊 ModernGL 材質比較
-.\.venv\Scripts\python.exe test_spectrum_bars.py --renderer moderngl
+# 定頻測試、改放大倍率
+python test_spectrum_bars.py --tone 1000 --scale 4
 
-# 保留的 CPU 預覽
-.\.venv\Scripts\python.exe test_spectrum_bars.py --renderer cpu
+# 同時把同一份封包送到 ESP32（先燒錄 firmware/spectrum_tft）
+python test_spectrum_bars.py --serial COM5
 ```
 
-畫面右上顯示 FPS。拖曳可旋轉視角、滾輪可縮放；下方按鈕可切換正面／斜側、暫停畫面及開啟折射格線。GPU 與 CPU 預覽共用音訊、柱高及殘影的時間參數。
+畫面內容沿用現有參數：柱高與平滑（`MIN_DB`、`MAX_DB`、`ATTACK_SECONDS`、`RELEASE_SECONDS`）、最強頻帶漸白（`PEAK_*`）、殘影（`TRAIL_*`）、柱距（`BAR_GAP_PX`）、滿格比例（`MAX_HEIGHT_RATIO`）與配色（`BACKGROUND_RGB`、`PEAK_RGB`、`BAR_COLORS`）。殘影在 TFT 上以 12 段色階矩形近似原本的垂直漸層。玻璃、Bloom、光暈與 3D 地面倒影 TFT 無法實現，因此不放進 TFT 版本；舊的三代預覽移到 [archive/](archive/README.md) 保留。
 
-### 主柱玻璃效果
+預覽與韌體共用同一份規格：
 
-桌面與[網頁材質預覽](glass-prototype/README.md)使用同一份場景程式、sRGB 頻帶配色及材質預設。網頁採模擬訊號，桌面採 CABLE Output 的真實音訊，兩邊都包含倒角玻璃、程序化攝影棚反射、體積透色、色散及 HDR Bloom。預設從右側俯視，地面只畫一層半透明主柱色殘像，位於 XZ 平面，與沿 +Y 生長的主柱垂直 90°，隨柱高朝前伸縮；邊界柔化並朝末端淡出，不重複投影玻璃反光與垂直拖尾。`GLASS_FLOOR_LENGTH` 控制倒影長度倍率。
+- `tft_spec.py`：版面、RGB565 色表、殘影色階、3×5 點陣字型、頻率標籤與封包格式，是唯一的規格來源。
+- `tft_draw.py`：電腦端的繪圖函式與 RGB565 畫布模擬。
+- `firmware/spectrum_tft/spectrum_draw.h`：與 `tft_draw.py` 逐行對應的 C++ 版本，可直接用於 `Adafruit_ST7789` 或 `TFT_eSPI`。
+- `firmware/spectrum_tft/tft_spec.h`：由 `python tft_spec.py` 產生。修改上述參數後要重新執行，預覽啟動時若發現標頭檔過期會提醒。
 
-殘影放在玻璃後方，保留原本的保持時間及下降速度；`GLASS_TRAIL_GAIN` 可獨立提高亮度。垂直殘影可被玻璃折射，地面只保留單層主柱色殘像。`GLASS_BEVEL` 預設為柱寬的 3.5%，避免寬框遮住主柱。
+面板本身的伽瑪、視角與背光會讓實機顏色略有差異，但每個像素的 RGB565 數值與預覽相同。
 
-`test_spectrum_bars.py` 的玻璃參數均附中文註解，調整後重新啟動。完整說明見[參數說明](docs/PARAMETERS.md#主柱玻璃材質本機預覽)。`BAR_GLASS_ENABLED = False` 可回到原本的 ModernGL 實心柱；`--renderer moderngl` 保留手寫近似材質供比較，CPU 保留早期簡化材質。這兩種舊模式不代表共用 Three.js 材質的外觀。
+## 燒錄韌體（PlatformIO）
 
-PySide6 僅安裝於專案虛擬環境。內部資產伺服器只綁定 `127.0.0.1` 的隨機連接埠，視窗結束時一併停止；瀏覽資料使用記憶體 profile。
+專案根目錄的 `platformio.ini` 已設定好，原始碼留在 `firmware/spectrum_tft/`，不需要另外建立專案。
+
+1. 在 VS Code 用「檔案 → 開啟資料夾」開啟專案根目錄 `D:\Arduino_Final-Project`（要開含 `platformio.ini` 的這一層）。
+2. PlatformIO 偵測到專案後，會自動下載 ESP32 平台與 Adafruit 函式庫，第一次需要幾分鐘。
+3. 下載完成後，按狀態列的 ✓（Build）編譯，→（Upload）燒錄。上傳前先關掉 Python 預覽與序列埠監看視窗，避免 COM 埠被占用。
+
+改了 `test_spectrum_bars.py` 的顏色、殘影或柱高參數後，先執行 `python tft_spec.py` 重新產生 `tft_spec.h`，再重新燒錄。
+
 ## 檔案配置
 
-- `test_spectrum_bars.py`：本機頻譜預覽入口。
-- `spectrum_webgl.py`：Qt 桌面視窗、本機資產服務及即時音訊狀態橋接。
-- `glass-prototype/scene.js`：桌面與網頁共用的玻璃材質、攝影機、殘影、朝前伸縮的地面投影與 HDR Bloom。
-- `spectrum_gpu.py`：保留的 ModernGL 視窗與實心繪圖。
-- `spectrum_glass.py`：保留的 ModernGL 手寫近似玻璃，供舊版比較。
-- `test_vb_cable.py`：VB-CABLE 裝置列舉、RMS／峰值診斷；頻譜預覽也會匯入其中的 `cable_inputs` 與 `input_format`，因此需要保留。
-- `requirements-preview.txt`：預覽所需套件。
-- [docs/PROGRESS.md](docs/PROGRESS.md)：開發進度與驗收條件。
-- [docs/PARAMETERS.md](docs/PARAMETERS.md)：參數調校說明。
-- [docs/Keywords.txt](docs/Keywords.txt)：視覺效果發想。
-- `assets/`：架構圖與預覽圖片。
-- `scripts/legacy/start-scrcpy-audio.bat`：舊 scrcpy 音訊路徑，保留供比較；目前流程使用 AudioShare。
-- `audioshare-2.2.2-win/`、`VBCABLE_Driver_Pack46/`：本機第三方工具與驅動安裝包，由 `.gitignore` 排除，上傳儲存庫不包含這些軟體。
-- `.venv/`、`__pycache__/`：本機 Python 環境與執行快取。
+| 路徑 | 用途 |
+| --- | --- |
+| `test_spectrum_bars.py` | 主程式。擷取 CABLE Output 音訊，做 FFT、16 頻帶、平滑、峰值漸白與殘影計算，所有可調參數都在檔案開頭；執行後開啟 TFT 預覽。 |
+| `test_vb_cable.py` | 列出 VB-CABLE 裝置並顯示 RMS／峰值，用來確認有收到聲音；主程式也匯入其中的裝置搜尋函式，必須保留。 |
+| `tft_spec.py` | TFT 規格的唯一來源：版面、RGB565 色表、殘影色階、點陣字型、頻率標籤與序列埠封包格式。直接執行會產生韌體用的 `tft_spec.h`。 |
+| `tft_draw.py` | 電腦端的繪圖函式與 RGB565 畫面模擬，和韌體的 `spectrum_draw.h` 逐行對應。 |
+| `tft_preview.py` | 預覽視窗：把每幀編成封包、解碼後畫出，並可用 `--serial` 同時送給 ESP32。 |
+| `requirements.txt` | 預覽需要的 Python 套件（numpy、sounddevice、pyserial）。 |
+| `platformio.ini` | PlatformIO 設定：NodeMCU-32S、Arduino 框架、Adafruit ST7789 函式庫。 |
+| `firmware/spectrum_tft/spectrum_tft.ino` | 韌體主程式：初始化 TFT、接收序列埠封包、500 ms 沒資料就歸零。 |
+| `firmware/spectrum_tft/spectrum_draw.h` | 韌體繪圖與封包解析，和 `tft_draw.py` 對應。 |
+| `firmware/spectrum_tft/tft_spec.h` | 由 `tft_spec.py` 自動產生的常數與色表，不要手動修改。 |
+| `docs/PARAMETERS.md` | 各參數的意義與調整建議。 |
+| `docs/PROGRESS.md` | 開發進度與驗收條件。 |
+| `docs/TFT_WIRING.md` | ST7789 與 ESP32 的腳位筆記。 |
+| `assets/AudioShare-Architecture.jpg` | 系統架構圖。 |
+| `archive/` | 封存的舊預覽（Three.js 玻璃、ModernGL、Tkinter）、其參數與套件清單，以及舊的 scrcpy 音訊腳本，說明見 [archive/README.md](archive/README.md)。 |
+| `audioshare-2.2.2-win/` | AudioShare，把電腦聲音送到手機喇叭外放；不納入 Git。 |
+| `VBCABLE_Driver_Pack46/` | VB-CABLE 驅動安裝包，重灌時使用；不納入 Git。 |
+| `.venv/` | 專案的 Python 虛擬環境；不納入 Git。 |
+| `.pio/`、`.vscode/` | PlatformIO 編譯時自動產生；不納入 Git。 |

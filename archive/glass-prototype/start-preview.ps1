@@ -1,7 +1,7 @@
 # 啟動後自動開啟瀏覽器；關閉此終端或按 Ctrl+C 即停止本機伺服器。
 param([int]$Port = 8765)
 $ErrorActionPreference = 'Stop'
-$projectPython = Join-Path $PSScriptRoot '..\.venv\Scripts\python.exe'
+$projectPython = Join-Path $PSScriptRoot '..\..\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $projectPython)) {
     $projectPython = (Get-Command python -ErrorAction Stop).Source
 }

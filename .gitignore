@@ -10,3 +10,7 @@ VBCABLE_Driver_Pack46/
 .env.*
 node_modules/
 .npm-cache/
+
+# PlatformIO
+.pio/
+.vscode/
