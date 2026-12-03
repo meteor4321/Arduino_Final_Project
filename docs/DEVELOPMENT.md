@@ -11,9 +11,9 @@
 - **安裝 Git for Windows**，再設定 `git config --global user.name` 和 `user.email`。第一次 push 時要在跳出的視窗登入 GitHub，而且要先讓 Alex 把你加入儲存庫的 collaborator。
 - **安裝 Python 3.12**：從 python.org 或用 `winget install Python.Python.3.12`，安裝時勾選「Add python.exe to PATH」。
 - **在 VS Code 安裝擴充功能**：Python（Microsoft）和 PlatformIO IDE。PlatformIO 第一次啟動會自動下載核心，約需幾分鐘，完成後要重新啟動 VS Code。
-- **安裝 ESP32 的 USB 序列埠驅動**：NodeMCU-32S 通常用 CP210x（Silicon Labs 的 CP210x VCP 驅動），少數板子用 CH340。接上板子後，在「裝置管理員 → 連接埠 (COM 和 LPT)」確認出現 COM 埠。
+- **確認 ESP32 的 COM 埠**：通常插上板子後 Windows 會自動安裝驅動。到「裝置管理員 → 連接埠 (COM 和 LPT)」確認有出現 COM 埠；沒有出現時，才需要依板子上的晶片手動安裝 CP210x 或 CH340 驅動。
 - **安裝 VB-CABLE 驅動**：以系統管理員身分執行安裝程式，裝完重新開機。
-- **調整 Windows 聲音設定**：把預設播放裝置設成 `CABLE Input`，並確認播放器也輸出到這裡。
+- **調整 Windows 聲音設定**：把預設播放裝置設成 `CABLE Input`，並確認播放器也輸出到這裡。用手機外放（AudioShare）時這樣就夠了；只有開發時想用耳機聽，才需要到 `CABLE Output` 的內容開啟「聆聽此裝置」並選耳機。
 - **AudioShare 與手機**：在手機開啟 USB 偵錯，接上資料線後，在手機上允許這台電腦偵錯。只想看預覽、不需要手機出聲時，可以先跳過這步。
 - **接線**：TFT 和模式按鈕的接法見 [TFT_WIRING.md](TFT_WIRING.md)。
 - **（選用）安裝 g++**：例如 MSYS2 的 `mingw-w64-ucrt-x86_64-gcc`，並加入 PATH。裝了之後 `tools/check.py` 才會做韌體逐像素比對，沒裝會略過這一項。
