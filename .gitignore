@@ -10,6 +10,8 @@ VBCABLE_Driver_Pack46/
 .env.*
 node_modules/
 .npm-cache/
+# 舊版預覽只保留在本機，不上傳 GitHub
+archive/
 
 # PlatformIO
 .pio/

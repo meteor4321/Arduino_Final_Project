@@ -22,6 +22,8 @@ flowchart TD
 
 ## 快速開始
 
+第一次使用前，先照 [docs/DEVELOPMENT.md 的「環境設定」](docs/DEVELOPMENT.md#環境設定) 安裝必要工具。
+
 ```powershell
 python -m pip install -r requirements.txt
 
@@ -67,35 +69,51 @@ python tools/check.py             # 開發檢查，push 前必跑
 
 48 kHz 下，4,096 個樣本的分析視窗涵蓋約 85 ms，每 512 個樣本（約 10.7 ms）更新一次。要量聲畫時間差，可在電腦播放短促測試音，用另一支手機同時錄下外放聲音和畫面。測試狀態與通過條件見 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
-## 檔案配置
+## 專案結構
 
-| 路徑 | 用途 | 負責 |
-| --- | --- | --- |
-| `pc/` | 電腦端程式，用 `python -m pc` 執行 | 共用 |
-| `pc/config.py` | 共用設定：音訊視窗、更新率、序列埠、螢幕尺寸、ESP32 腳位 | 共用 |
-| `pc/audio.py` | CABLE Output 擷取、測試音、音訊視窗 | 共用 |
-| `pc/protocol.py` | 封包編碼與解析 | 共用 |
-| `pc/gfx.py` | RGB565 工具與 TFT 畫面模擬 | 共用 |
-| `pc/screen.py` | 依模式分派繪圖，對應韌體的 `Screen` | 共用 |
-| `pc/main.py`、`pc/preview.py`、`pc/link.py` | 主迴圈、預覽視窗、序列埠連線 | 共用 |
-| `pc/gen_headers.py` | 產生韌體標頭檔 | 共用 |
-| `pc/modes/__init__.py` | 模式登錄表（順序＝模式編號＝按鈕循環順序） | 共用 |
-| `pc/modes/bars/` | 柱狀頻譜：參數、計算、規格、繪圖 | Alex |
-| `pc/modes/mode_b/` | 模式 B（目前是音量條範本） | 組員 |
-| `firmware/src/main.cpp` | 韌體主程式：TFT 初始化、封包接收、按鈕、模式回報 | 共用 |
-| `firmware/src/protocol.h`、`gfx_util.h`、`modes/modes.h` | 封包解析、色彩工具、模式分派 | 共用 |
-| `firmware/src/modes/bars/` | 柱狀頻譜的韌體繪圖 | Alex |
-| `firmware/src/modes/mode_b/` | 模式 B 的韌體繪圖 | 組員 |
-| `firmware/src/generated/` | 自動產生的常數與色表，不要手動修改 | 自動 |
-| `firmware/host_test/parity.cpp` | 在電腦上執行韌體繪圖、和 Python 逐像素比對 | 共用 |
-| `platformio.ini` | PlatformIO 編譯與燒錄設定 | 共用 |
-| `tools/check.py` | 開發檢查（push 前必跑） | 共用 |
-| `tools/test_vb_cable.py` | VB-CABLE 擷取診斷 | 共用 |
-| `docs/` | 開發規則、封包格式、參數、接線、進度 | 共用 |
-| `AGENTS.md`、`CLAUDE.md` | 給 AI 程式助理的規則 | 共用 |
-| `archive/` | 封存的舊預覽（玻璃、ModernGL、Tkinter）與 scrcpy 腳本 | 封存 |
-| `assets/AudioShare-Architecture.jpg` | 系統架構圖 | 共用 |
-| `audioshare-2.2.2-win/`、`VBCABLE_Driver_Pack46/`、`.venv/`、`.pio/` | 本機工具、驅動、Python 環境與編譯產物，不納入 Git | 本機 |
+```text
+Arduino_Final_Project/
+├── pc/                         電腦端程式（python -m pc）
+│   ├── config.py               共用設定：音訊視窗、更新率、序列埠、螢幕、ESP32 腳位
+│   ├── audio.py                CABLE Output 擷取、測試音、音訊視窗
+│   ├── protocol.py             封包編碼與解析
+│   ├── gfx.py                  RGB565 工具與 TFT 畫面模擬
+│   ├── screen.py               依模式分派繪圖（對應韌體的 Screen）
+│   ├── main.py                 主迴圈與命令列參數
+│   ├── preview.py              預覽視窗
+│   ├── link.py                 序列埠連線
+│   ├── gen_headers.py          產生韌體標頭檔
+│   └── modes/
+│       ├── __init__.py         模式登錄表（順序＝模式編號＝按鈕循環順序）
+│       ├── bars/               柱狀頻譜（Alex）：config／compute／spec／draw
+│       └── mode_b/             模式 B，暫定名稱（組員）：目前是音量條範本
+├── firmware/
+│   ├── src/                    ESP32 韌體（PlatformIO）
+│   │   ├── main.cpp            TFT 初始化、封包接收、按鈕、模式回報
+│   │   ├── protocol.h          封包解析
+│   │   ├── gfx_util.h          色彩工具
+│   │   ├── modes/
+│   │   │   ├── modes.h         模式分派
+│   │   │   ├── bars/           柱狀頻譜的韌體繪圖（Alex）
+│   │   │   └── mode_b/         模式 B 的韌體繪圖（組員）
+│   │   └── generated/          自動產生的常數與色表，不要手動修改
+│   └── host_test/parity.cpp    在電腦上執行韌體繪圖，和 Python 逐像素比對
+├── tools/
+│   ├── check.py                開發檢查（push 前必跑）
+│   └── test_vb_cable.py        VB-CABLE 擷取診斷
+├── docs/
+│   ├── DEVELOPMENT.md          開發規則、分工、環境設定
+│   ├── PROTOCOL.md             序列埠封包格式
+│   ├── PARAMETERS.md           參數說明
+│   ├── TFT_WIRING.md           TFT 與按鈕接線
+│   └── PROGRESS.md             進度與驗收條件
+├── assets/                     架構圖
+├── AGENTS.md、CLAUDE.md         給 AI 程式助理的規則
+├── platformio.ini              PlatformIO 編譯與燒錄設定
+└── requirements.txt            Python 套件
+```
+
+歸屬分成三類：`bars/` 由 Alex 負責，`mode_b/` 由組員負責，其餘都是共用部分，修改規則見 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。另外有幾個資料夾只存在本機、不納入 Git：`.venv/` 是 Python 環境，`.pio/` 是 PlatformIO 編譯產物，`archive/` 是舊版預覽，`audioshare-2.2.2-win/` 和 `VBCABLE_Driver_Pack46/` 是第三方工具與驅動。
 
 ## 參考資料
 

@@ -7,7 +7,7 @@
 - 只修改使用者指定的模式資料夾：`pc/modes/<key>/` 和 `firmware/src/modes/<key>/`。
 - 共用檔案（`pc/` 底下模式資料夾以外的檔案、`firmware/src/` 底下模式資料夾以外的檔案、`tools/`、`platformio.ini`、規則文件）只有在使用者明確要求時才改，並提醒使用者這需要開 PR 讓另一位組員確認。
 - 不要修改 `firmware/src/generated/`，那是 `python -m pc.gen_headers` 產生的。
-- 不要修改或依賴 `archive/`。
+- `archive/` 不在 Git 裡（只存在部分成員的電腦），不要修改或依賴它。
 
 ## 畫面一致性
 

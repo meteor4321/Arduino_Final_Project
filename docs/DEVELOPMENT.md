@@ -2,6 +2,33 @@
 
 這份文件給 Alex、組員，以及兩人使用的 AI 程式助理共同遵守。規則的目的是讓兩種模式能平行開發，同時保證「電腦預覽看到的畫面＝TFT 實際畫出的畫面」。
 
+## 環境設定
+
+以只裝了 VS Code 的 Windows 電腦為例。下面分成兩類：一類必須自己動手，因為需要管理員權限、重新開機、圖形介面、帳號登入或實體接線；另一類可以交給 AI 助理在終端機完成。
+
+**必須自己做**
+
+- **安裝 Git for Windows**，再設定 `git config --global user.name` 和 `user.email`。第一次 push 時要在跳出的視窗登入 GitHub，而且要先讓 Alex 把你加入儲存庫的 collaborator。
+- **安裝 Python 3.12**：從 python.org 或用 `winget install Python.Python.3.12`，安裝時勾選「Add python.exe to PATH」。
+- **在 VS Code 安裝擴充功能**：Python（Microsoft）和 PlatformIO IDE。PlatformIO 第一次啟動會自動下載核心，約需幾分鐘，完成後要重新啟動 VS Code。
+- **安裝 ESP32 的 USB 序列埠驅動**：NodeMCU-32S 通常用 CP210x（Silicon Labs 的 CP210x VCP 驅動），少數板子用 CH340。接上板子後，在「裝置管理員 → 連接埠 (COM 和 LPT)」確認出現 COM 埠。
+- **安裝 VB-CABLE 驅動**：以系統管理員身分執行安裝程式，裝完重新開機。
+- **調整 Windows 聲音設定**：把預設播放裝置設成 `CABLE Input`，並確認播放器也輸出到這裡。
+- **AudioShare 與手機**：在手機開啟 USB 偵錯，接上資料線後，在手機上允許這台電腦偵錯。只想看預覽、不需要手機出聲時，可以先跳過這步。
+- **接線**：TFT 和模式按鈕的接法見 [TFT_WIRING.md](TFT_WIRING.md)。
+- **（選用）安裝 g++**：例如 MSYS2 的 `mingw-w64-ucrt-x86_64-gcc`，並加入 PATH。裝了之後 `tools/check.py` 才會做韌體逐像素比對，沒裝會略過這一項。
+
+**可以交給 AI 助理**（前提是上面的工具都已裝好，且助理可以使用 VS Code 終端機）
+
+- 取得程式碼：`git clone https://github.com/meteor4321/Arduino_Final_Project.git`，之後的更新用 `git pull`。
+- 建立虛擬環境並安裝套件：`python -m venv .venv`，再執行 `.venv\Scripts\python -m pip install -r requirements.txt`。
+- 確認音訊與序列埠：`python tools/test_vb_cable.py --list`、`python -m serial.tools.list_ports`。
+- 開啟預覽：`python -m pc --tone 1000`。
+- 改完參數後產生標頭檔並檢查：`python -m pc.gen_headers`、`python tools/check.py`。
+- 編譯韌體：`pio run`（終端機找不到 `pio` 時，改用 `%USERPROFILE%\.platformio\penv\Scripts\pio.exe`）。
+- 燒錄韌體：`pio run -t upload`。板子要先接好，而且要先關閉佔用同一個 COM 埠的程式。
+- 開分支、commit、push，以及在 GitHub 開 PR。PR 要等對方看過再合併的規則照樣適用。
+
 ## 模式與分工
 
 | 編號 | key | 名稱 | 負責人 | Python | 韌體 |
@@ -86,4 +113,4 @@ python tools/check.py      # 全部通過再 commit
 
 - 改了指令、路徑或規則，同一個 PR 要更新 `README.md`、本文件或 `AGENTS.md`。
 - 參數說明寫在 `docs/PARAMETERS.md`，封包格式寫在 `docs/PROTOCOL.md`，接線寫在 `docs/TFT_WIRING.md`，進度寫在 `docs/PROGRESS.md`。
-- `archive/` 只保存舊版程式，不再維護，新功能不要依賴它。
+- `archive/`（舊版玻璃預覽等）只存在 Alex 的電腦上，不納入 Git，新功能不要依賴它。

@@ -17,7 +17,7 @@
 | `BACKGROUND_RGB`、`BAR_COLORS` | 背景與各柱顏色，轉成 RGB565 後使用。 |
 | `REFRESH_MS`（`pc/config.py`） | 計算與送封包的間隔；16 ms 約每秒 60 幀。 |
 
-版面、字型與殘影段數定義在 `pc/modes/bars/spec.py`。玻璃、Bloom、光暈與地面倒影 TFT 無法實現，相關參數在 `archive/legacy_preview.py`，只影響封存的舊預覽，說明見 [archive/README.md](../archive/README.md)。
+版面、字型與殘影段數定義在 `pc/modes/bars/spec.py`。玻璃、Bloom、光暈與地面倒影 TFT 無法實現，相關參數在本機的 `archive/legacy_preview.py`（不納入 Git），只影響封存的舊預覽。
 
 ## 音源與頻譜
 

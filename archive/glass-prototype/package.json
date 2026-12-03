@@ -1,7 +1,0 @@
-{
-  "name": "spectrum-glass-study",
-  "private": true,
-  "type": "module",
-  "scripts": { "check": "node --check main.js" },
-  "dependencies": { "three": "0.180.0" }
-}
