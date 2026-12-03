@@ -1,8 +1,8 @@
 # 封存的電腦預覽
 
-這裡保留三代比 TFT 華麗的電腦預覽：Three.js 物理玻璃、ModernGL 材質與 Tkinter 光暈版。它們的畫面和 ST7789 實際能顯示的效果不同，不能用來判斷 TFT 的樣子，只留作影片素材或外觀比較。日常調整請使用專案根目錄的 `test_spectrum_bars.py`（TFT 忠實預覽）。
+這裡保留三代比 TFT 華麗的電腦預覽：Three.js 物理玻璃、ModernGL 材質與 Tkinter 光暈版。它們的畫面和 ST7789 實際能顯示的效果不同，不能用來判斷 TFT 的樣子，只留作影片素材或外觀比較。日常開發請使用 `python -m pc`（TFT 忠實預覽）。
 
-頻譜計算與共用參數仍來自根目錄的 `test_spectrum_bars.py`；玻璃、Bloom、光暈等只屬於舊預覽的參數移到 `legacy_preview.py` 開頭。
+頻譜計算與共用參數來自 `pc/modes/bars/`；玻璃、Bloom、光暈等只屬於舊預覽的參數移到 `legacy_preview.py` 開頭。
 
 ```powershell
 # 在專案根目錄執行

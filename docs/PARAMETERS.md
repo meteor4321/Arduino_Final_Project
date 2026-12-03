@@ -1,24 +1,23 @@
 # 音樂視覺化參數選單
 
-## TFT 畫面（TFT 預覽與韌體共用）
+## 柱狀頻譜模式（bars）
 
-TFT 版本直接沿用 `test_spectrum_bars.py` 的現有參數，電腦預覽和 ESP32 畫出的像素相同。改了下列參數後，執行 `python tft_spec.py` 重新產生 `firmware/spectrum_tft/tft_spec.h`，再重新燒錄韌體。
+參數在 `pc/modes/bars/config.py`，電腦預覽和 ESP32 畫出的像素相同。改完執行 `python -m pc.gen_headers`、`python tools/check.py`，再重新燒錄韌體。共用的音訊視窗、更新率與序列埠設定在 `pc/config.py`；模式 B 的參數在 `pc/modes/mode_b/config.py`。
 
 | 參數 | 在 TFT 上的作用 |
 | --- | --- |
+| `BAND_COUNT`、`BASS_EDGES_HZ`、`MAX_HZ` | 柱子數量與各頻帶分界。 |
 | `MIN_DB`、`MAX_DB` | 柱高零點與滿格的音量，由電腦換算成 0–255 再送出。 |
 | `ATTACK_SECONDS`、`RELEASE_SECONDS` | 柱子上升與下降的平滑速度，在電腦端計算。 |
 | `PEAK_ATTACK_SECONDS`、`PEAK_FADE_SECONDS`、`PEAK_RGB` | 最強頻帶的柱子漸變到峰值色，以及舊峰值褪回原色的速度。 |
 | `TRAIL_HOLD_SECONDS`、`TRAIL_RELEASE_SECONDS` | 殘影停留與下降的時間，在電腦端計算。 |
-| `TRAIL_OPACITY`、`TRAIL_FADE_POWER` | 殘影由上到下的濃淡；TFT 以 12 段色階矩形近似（`tft_spec.py` 的 `TRAIL_STEPS`）。 |
+| `TRAIL_OPACITY`、`TRAIL_FADE_POWER` | 殘影由上到下的濃淡；TFT 以 12 段色階矩形近似（`pc/modes/bars/spec.py` 的 `TRAIL_STEPS`）。 |
 | `BAR_GAP_PX` | 柱子間隙。橫向 320 px 時每格 19 px，間隙 2 px 時柱寬 17 px。 |
 | `MAX_HEIGHT_RATIO` | 滿格柱高占圖表高度的比例；圖表高 218 px，0.95 時滿格為 207 px。 |
 | `BACKGROUND_RGB`、`BAR_COLORS` | 背景與各柱顏色，轉成 RGB565 後使用。 |
-| `REFRESH_MS` | 預覽更新與送封包的間隔；16 ms 約每秒 60 幀、3.3 KB/s。 |
+| `REFRESH_MS`（`pc/config.py`） | 計算與送封包的間隔；16 ms 約每秒 60 幀。 |
 
-版面（橫向 320×240、邊界、基準線位置）、字型、殘影段數與封包格式定義在 `tft_spec.py`。玻璃、Bloom、光暈與地面倒影 TFT 無法實現，相關參數已移到 `archive/legacy_preview.py`，只影響封存的舊預覽，說明見 [archive/README.md](../archive/README.md)。
-
-標有「(建議)」的是第一版可先試的設定。這些數值是調校起點，實際延遲和幀率以你的電腦、ESP32 與 TFT 實測為準。
+版面、字型與殘影段數定義在 `pc/modes/bars/spec.py`。玻璃、Bloom、光暈與地面倒影 TFT 無法實現，相關參數在 `archive/legacy_preview.py`，只影響封存的舊預覽，說明見 [archive/README.md](../archive/README.md)。
 
 ## 音源與頻譜
 

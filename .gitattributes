@@ -1,0 +1,6 @@
+# 儲存庫一律以 LF 保存文字檔，Windows 取出時由 Git 依設定轉換，避免兩人換行符號不同造成整檔差異。
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary

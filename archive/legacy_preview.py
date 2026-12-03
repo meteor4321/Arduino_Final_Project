@@ -1,7 +1,7 @@
 r"""封存的三代電腦預覽：Three.js 物理玻璃（gpu）、ModernGL（moderngl）、Tkinter（cpu）。
 
 這些預覽比 TFT 華麗，畫面與 ESP32 實際顯示不一致，只保留作為影片素材或比較用。
-頻譜計算沿用專案根目錄 test_spectrum_bars.py 的同一份核心與參數。
+頻譜計算沿用 pc/modes/bars/ 的同一份核心與參數。
 
     .\.venv\Scripts\python.exe archive\legacy_preview.py                  # Three.js 玻璃
     .\.venv\Scripts\python.exe archive\legacy_preview.py --renderer cpu   # Tkinter
@@ -17,8 +17,10 @@ import tkinter as tk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from test_spectrum_bars import *  # noqa: E402,F401,F403  頻譜核心與共用參數
-from test_vb_cable import cable_inputs, input_format  # noqa: E402
+from pc.config import FFT_SIZE, HOP_SIZE, REFRESH_MS  # noqa: E402,F401
+from pc.modes.bars.config import *  # noqa: E402,F401,F403  柱狀頻譜參數
+from pc.modes.bars.compute import DisplaySmoother, Spectrum, frequency_label  # noqa: E402,F401
+from pc.audio import cable_inputs, input_format  # noqa: E402
 
 # ── 以下參數只影響封存的預覽，TFT 版本不使用。 ──
 BAR_GLOW_STRENGTH = 0.85  # 一般柱子的光暈強度（0～1）
@@ -281,7 +283,7 @@ def main():
             if args.device is not None:
                 devices = [entry for entry in devices if entry[0] == args.device]
             if not devices:
-                raise RuntimeError("找不到符合的 CABLE Output。可執行 test_vb_cable.py --list 查看索引。")
+                raise RuntimeError("找不到符合的 CABLE Output。可執行 python tools/test_vb_cable.py --list 查看索引。")
             index, device, host_api = devices[0]
             rate, channels = input_format(sd, index, device)
             source = f"{device['name']}　｜　{host_api}　｜　{rate:g} Hz"
@@ -315,7 +317,7 @@ def main():
                         show_gpu_chart(spectrum, source, blocks, tone_levels, sys.modules[__name__])
                 except (ImportError, OSError, RuntimeError) as error:
                     raise RuntimeError(
-                        f"GPU 預覽失敗：{error}。請安裝 requirements-preview.txt 中的套件；"
+                        f"GPU 預覽失敗：{error}。請安裝 archive/requirements-legacy.txt 中的套件；"
                         "亦可加 --renderer cpu 使用 CPU 預覽。"
                     ) from error
             else:

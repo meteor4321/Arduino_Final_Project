@@ -2,36 +2,15 @@
 
 import argparse
 import math
+from pathlib import Path
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from pc.audio import cable_inputs, input_format  # noqa: E402
 
 
 SIGNAL_THRESHOLD_DBFS = -60.0
-
-
-def cable_inputs(sd):
-    host_apis = sd.query_hostapis()
-    devices = []
-    for index, device in enumerate(sd.query_devices()):
-        if device["max_input_channels"] and "cable output" in device["name"].casefold():
-            host_api = host_apis[device["hostapi"]]["name"]
-            devices.append((index, device, host_api))
-    return sorted(devices, key=lambda entry: "wasapi" not in entry[2].casefold())
-
-
-def input_format(sd, index, device):
-    max_channels = min(2, device["max_input_channels"])
-    rates = dict.fromkeys((48000, device["default_samplerate"], 44100))
-    for channels in range(max_channels, 0, -1):
-        for rate in rates:
-            try:
-                sd.check_input_settings(
-                    device=index, channels=channels, dtype="float32", samplerate=rate
-                )
-            except sd.PortAudioError as error:
-                last_error = error
-                continue
-            return rate, channels
-    raise RuntimeError(f"找不到可用的取樣率與聲道設定。{last_error}")
 
 
 def dbfs(amplitude):

@@ -1,35 +1,29 @@
-// 由 tft_spec.py 自動產生，請勿手動修改；改參數後執行 python tft_spec.py。
+// 由 python -m pc.gen_headers 自動產生，請勿手動修改。
 #pragma once
 #include <stdint.h>
 
-#define TFT_ROTATION 1
-#define SCREEN_W 320
-#define SCREEN_H 240
-#define BAND_COUNT 16
-#define CHART_LEFT 8
-#define SLOT_W 19
-#define BAR_GAP 2
-#define BAR_W 17
-#define CHART_TOP 6
-#define BASELINE_Y 224
-#define MAX_BAR_H 207
-#define LABEL_Y 228
-#define TRAIL_STEPS 12
+namespace bars {
 
-#define SERIAL_BAUD 115200
-#define PACKET_SYNC0 0xA5
-#define PACKET_SYNC1 0x5A
-#define PACKET_SIZE 52
-#define SIGNAL_TIMEOUT_MS 500
+constexpr int BAND_COUNT = 16;
+constexpr int CHART_LEFT = 8;
+constexpr int SLOT_W = 19;
+constexpr int BAR_GAP = 2;
+constexpr int BAR_W = 17;
+constexpr int CHART_TOP = 6;
+constexpr int BASELINE_Y = 224;
+constexpr int MAX_BAR_H = 207;
+constexpr int LABEL_Y = 228;
+constexpr int TRAIL_STEPS = 12;
+constexpr int PAYLOAD_SIZE = 48;
 
-#define FONT_W 3
-#define FONT_H 5
-#define FONT_ADVANCE 4
+constexpr int FONT_W = 3;
+constexpr int FONT_H = 5;
+constexpr int FONT_ADVANCE = 4;
 
-static const uint16_t BG_565 = 0x0021;
-static const uint16_t PEAK_565 = 0xFFFF;
-static const uint16_t BASELINE_565 = 0x324B;
-static const uint16_t LABEL_565 = 0xADD9;
+constexpr uint16_t BG_565 = 0x0021;
+constexpr uint16_t PEAK_565 = 0xFFFF;
+constexpr uint16_t BASELINE_565 = 0x324B;
+constexpr uint16_t LABEL_565 = 0xADD9;
 
 static const uint16_t BAR_565[BAND_COUNT] = {
     0xF186, 0xF366, 0xF546, 0xF726, 0xC786, 0x8786, 0x4F86, 0x378A,
@@ -72,3 +66,5 @@ static const uint8_t FONT_ROWS[][FONT_H] = {
 };
 
 static const char *const BAND_LABELS[BAND_COUNT] = {"39", "77", "126", "226", "377", "522", "723", "1.0k", "1.4k", "1.9k", "2.7k", "3.7k", "5.1k", "7.1k", "9.8k", "14k"};
+
+}  // namespace bars

@@ -13,6 +13,8 @@
 | CS | GPIO27 | 晶片選擇，拉低時螢幕才接收 SPI 資料 |
 | BL / BLK | 3.3V 或 GPIO32 | 背光。接 3.3V 就是常亮；接 GPIO 可以用 PWM 調亮度，或讓畫面隨音量閃爍 |
 
+模式切換按鈕：一端接 GPIO33，另一端接 GND。韌體使用內建上拉電阻，不需要另外接電阻；按下時讀到低電位，穩定 30 ms 後切到下一個模式。腳位定義在 `pc/config.py` 的 `PIN_MODE_BUTTON`，改了要執行 `python -m pc.gen_headers`。
+
 GPIO18 和 GPIO23 是 ESP32 硬體 SPI（VSPI）的預設腳位，速度最快，建議不要換。RESET、DC、CS、BL 可以改接其他一般 GPIO，只要韌體裡的腳位設定跟著改就好。ST7789 這邊不需要 MISO，因為只寫入、不從螢幕讀資料。
 
 ## CS 可以直接接 GND 嗎
