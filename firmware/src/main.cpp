@@ -47,6 +47,8 @@ void pollButton(uint32_t now) {
 void setup() {
   Serial.begin(SERIAL_BAUD);
   pinMode(PIN_MODE_BUTTON, INPUT_PULLUP);
+  pinMode(PIN_TFT_BL, OUTPUT);  // 背光接 GPIO32 時需要拉高才會亮
+  digitalWrite(PIN_TFT_BL, HIGH);
   tft.init(240, 320);
   tft.setSPISpeed(40000000);
   tft.setRotation(TFT_ROTATION);

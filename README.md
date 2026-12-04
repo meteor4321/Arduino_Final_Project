@@ -30,7 +30,7 @@ python -m pip install -r requirements.txt
 python -m pc --tone 1000          # 用測試音開啟 TFT 預覽（不需要音訊裝置）
 python -m pc                      # 即時音訊（CABLE Output）
 python -m pc --mode mode_b        # 從模式 B 開始
-python -m pc --serial COM5        # 同時送到 ESP32，模式由實體按鈕決定
+python -m pc --serial COM9        # 同時送到 ESP32，模式由實體按鈕決定
 python tools/check.py             # 開發檢查，push 前必跑
 ```
 

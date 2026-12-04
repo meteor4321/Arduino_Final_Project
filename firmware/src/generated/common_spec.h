@@ -9,6 +9,7 @@ constexpr int SCREEN_H = 240;
 constexpr int PIN_TFT_CS = 27;
 constexpr int PIN_TFT_DC = 26;
 constexpr int PIN_TFT_RST = 25;
+constexpr int PIN_TFT_BL = 32;
 constexpr int PIN_MODE_BUTTON = 33;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 
