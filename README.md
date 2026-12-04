@@ -96,7 +96,8 @@ Arduino_Final_Project/
 │   │   │   ├── modes.h         模式分派
 │   │   │   ├── bars/           柱狀頻譜的韌體繪圖（Alex）
 │   │   │   └── mode_b/         模式 B 的韌體繪圖（組員）
-│   │   └── generated/          自動產生的常數與色表，不要手動修改
+│   │   ├── generated/          自動產生的常數與色表，不要手動修改
+│   │   └── tft_test/           螢幕測試韌體（PlatformIO 環境 tft_test*）
 │   └── host_test/parity.cpp    在電腦上執行韌體繪圖，和 Python 逐像素比對
 ├── tools/
 │   ├── check.py                開發檢查（push 前必跑）
