@@ -1,6 +1,11 @@
 // ESP32 NodeMCU-32S + ST7789 2.4 吋 240×320：接收電腦送來的封包，依目前模式繪製；
 // GPIO33 的按鈕循環切換模式，並回報電腦。腳位與常數在 generated/common_spec.h。
-// 尚未在實機上驗證：第一次燒錄先確認方向、色序與是否需要反相。
+//
+// 開機流程（只在實機上有，電腦預覽不模擬）：
+//   1. 自檢：全螢幕依序填紅、綠、藍各 0.5 秒，確認螢幕與接線正常。
+//   2. 待機畫面：顯示 READY、waiting for PC 與目前模式，直到收到目前模式的第一幀。
+//   3. 收到資料後清畫面、開始繪製；超過 SIGNAL_TIMEOUT_MS 沒收到就回到待機畫面。
+// 每收到一個 CRC 正確的幀（不論模式），板載 LED（GPIO2）閃一下。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
@@ -10,13 +15,18 @@
 #include "modes/modes.h"
 #include "protocol.h"
 
+constexpr int PIN_LED = 2;
+constexpr uint32_t TFT_SPI_HZ = 20000000;  // 杜邦線接線時 40 MHz 容易出錯，先用 20 MHz
+constexpr uint32_t LED_BLINK_MS = 20;
+
 Adafruit_ST7789 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 Screen<Adafruit_ST7789> screen(tft, 0);
 FrameReader reader;
 
 uint32_t lastFrameMs = 0;
 uint32_t lastReportMs = 0;
-bool cleared = true;
+uint32_t ledOnMs = 0;
+bool standby = true;
 bool buttonDown = false;
 uint32_t buttonChangeMs = 0;
 
@@ -25,6 +35,34 @@ void sendModeReport() {
   encodeModeReport(screen.mode, report);
   Serial.write(report, sizeof(report));
   lastReportMs = millis();
+}
+
+void selfTest() {
+  const uint16_t colors[] = {ST77XX_RED, ST77XX_GREEN, ST77XX_BLUE};
+  for (uint16_t color : colors) {
+    tft.fillScreen(color);
+    delay(500);
+  }
+}
+
+void showStandby() {
+  tft.fillScreen(ST77XX_BLACK);
+  tft.setTextWrap(false);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextSize(4);
+  tft.setCursor(20, 40);
+  tft.print("READY");
+  tft.setTextSize(2);
+  tft.setCursor(20, 100);
+  tft.print("waiting for PC");
+  tft.setCursor(20, 140);
+  tft.print("mode: ");
+  tft.print(screen.mode);
+  tft.setTextColor(0x8410);
+  tft.setCursor(20, 190);
+  tft.print(SERIAL_BAUD);
+  tft.print(" baud");
+  standby = true;
 }
 
 // 按下（拉低）並穩定 BUTTON_DEBOUNCE_MS 後切到下一個模式。
@@ -38,8 +76,10 @@ void pollButton(uint32_t now) {
   buttonDown = down;
   buttonChangeMs = now;
   if (down) {
-    screen.setMode(screen.mode + 1);
-    cleared = true;
+    screen.mode = (screen.mode + 1) % MODE_COUNT;
+    if (standby) showStandby();
+    else screen.begin();
+    lastFrameMs = now;  // 給電腦一點時間換成新模式的資料，避免立刻逾時
     sendModeReport();
   }
 }
@@ -47,12 +87,14 @@ void pollButton(uint32_t now) {
 void setup() {
   Serial.begin(SERIAL_BAUD);
   pinMode(PIN_MODE_BUTTON, INPUT_PULLUP);
+  pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_TFT_BL, OUTPUT);  // 背光接 GPIO32 時需要拉高才會亮
   digitalWrite(PIN_TFT_BL, HIGH);
   tft.init(240, 320);
-  tft.setSPISpeed(40000000);
+  tft.setSPISpeed(TFT_SPI_HZ);
   tft.setRotation(TFT_ROTATION);
-  screen.begin();
+  selfTest();
+  showStandby();
   sendModeReport();
 }
 
@@ -72,12 +114,23 @@ void loop() {
       received = true;
     }
   }
-  if (received && screen.onFrame(latestMode, latest, latestLen)) {
+  if (received) {
+    digitalWrite(PIN_LED, HIGH);
+    ledOnMs = now;
+  } else if (now - ledOnMs > LED_BLINK_MS) {
+    digitalWrite(PIN_LED, LOW);
+  }
+
+  bool usable = received && latestMode == screen.mode && latestLen == MODE_PAYLOAD_SIZE[latestMode];
+  if (usable) {
+    if (standby) {
+      screen.begin();
+      standby = false;
+    }
+    screen.onFrame(latestMode, latest, latestLen);
     lastFrameMs = now;
-    cleared = false;
-  } else if (!cleared && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {
-    screen.onTimeout();
-    cleared = true;
+  } else if (!standby && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {
+    showStandby();
   }
   if (now - lastReportMs >= MODE_REPORT_INTERVAL_MS) sendModeReport();
 }
