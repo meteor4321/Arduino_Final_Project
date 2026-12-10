@@ -3,8 +3,9 @@
 //
 // 開機流程（只在實機上有，電腦預覽不模擬）：
 //   1. 自檢：全螢幕依序填紅、綠、藍各 0.5 秒，確認螢幕與接線正常。
-//   2. 待機畫面：顯示 READY、waiting for PC 與目前模式，直到收到目前模式的第一幀。
-//   3. 收到資料後清畫面、開始繪製；超過 SIGNAL_TIMEOUT_MS 沒收到就回到待機畫面。
+//   2. 開機畫面：顯示 Music Visualizer／ILI9341 Ready 1.5 秒（組員 PR #1 的設計）。
+//   3. 待機畫面：顯示 READY、waiting for PC 與目前模式，直到收到目前模式的第一幀。
+//   4. 收到資料後清畫面、開始繪製；超過 SIGNAL_TIMEOUT_MS 沒收到就回到待機畫面。
 // 每收到一個 CRC 正確的幀（不論模式），板載 LED（GPIO2）閃一下。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
@@ -16,7 +17,11 @@
 #include "protocol.h"
 
 constexpr int PIN_LED = 2;
-constexpr uint32_t TFT_SPI_HZ = 20000000;  // 杜邦線接線時 40 MHz 容易出錯，先用 20 MHz
+// SPI 時脈：預設 20 MHz（杜邦線接線時 40 MHz 容易出錯）。幀率測試用的 PlatformIO 環境
+// （platformio.ini 的 perf*）會用 -D PERF_SPI_HZ=... 覆寫，見 docs/PERF_PLAN.md。
+#ifndef PERF_SPI_HZ
+#define PERF_SPI_HZ 20000000
+#endif
 constexpr uint32_t LED_BLINK_MS = 20;
 
 Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
@@ -45,6 +50,20 @@ void selfTest() {
   }
 }
 
+// 組員 PR #1 的開機畫面，文字、顏色、位置與停留時間照原樣。
+void showSplash() {
+  tft.fillScreen(ILI9341_BLACK);
+  tft.setTextColor(ILI9341_WHITE);
+  tft.setTextSize(3);
+  tft.setCursor(25, 60);
+  tft.println("Music Visualizer");
+  tft.setTextColor(ILI9341_CYAN);
+  tft.setTextSize(2);
+  tft.setCursor(25, 110);
+  tft.println("ILI9341 Ready");
+  delay(1500);
+}
+
 void showStandby() {
   tft.fillScreen(ILI9341_BLACK);
   tft.setTextWrap(false);
@@ -62,6 +81,10 @@ void showStandby() {
   tft.setCursor(20, 190);
   tft.print(SERIAL_BAUD);
   tft.print(" baud");
+  tft.setCursor(20, 215);
+  tft.print("SPI ");
+  tft.print(PERF_SPI_HZ / 1000000);
+  tft.print(" MHz");
   standby = true;
 }
 
@@ -90,9 +113,10 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   pinMode(PIN_TFT_BL, OUTPUT);  // 背光接 GPIO32 時需要拉高才會亮
   digitalWrite(PIN_TFT_BL, HIGH);
-  tft.begin(TFT_SPI_HZ);
+  tft.begin(PERF_SPI_HZ);
   tft.setRotation(TFT_ROTATION);
   selfTest();
+  showSplash();
   showStandby();
   sendModeReport();
 }
