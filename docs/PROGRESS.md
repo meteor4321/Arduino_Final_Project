@@ -7,10 +7,11 @@
 - 預覽改為 TFT 忠實預覽（320×240 RGB565），韌體繪圖與 Python 逐像素一致；舊的玻璃版預覽移到 `archive/`。
 - 專案改成兩種模式的結構：`bars`（Alex）與 `mode_b`（組員，暫定名稱），以 ESP32 上的按鈕切換，規則見 [DEVELOPMENT.md](DEVELOPMENT.md)。
 - 改採 Windows 播放音樂，由 AudioShare 送到手機外放，Python 在電腦擷取同一份音訊。操作步驟、頻譜格式和 TFT 候選接線已記在 [README.md](../README.md)。
+- 2026-12-10：整合組員 PR #1（Mode B 多層流動音浪、ILI9341 驅動）到分支 `alex/integrate-ili9341-perf`。實機目測幀率只有個位數，原因是 PR #1 的 SPI 只有 4 MHz；已改回 20 MHz，並實作幀率改善方案 1～6 與對應的 PlatformIO 測試環境，見 [PERF_PLAN.md](PERF_PLAN.md)。
 
 ## 目前狀態
 
-電腦直接擷取時，Python 預覽已能跟著測試音更新。AudioShare 手機外放與 Python 預覽的聲畫時間差待量測。ESP32 收包與 TFT 繪圖也待驗證。
+電腦直接擷取時，Python 預覽已能跟著測試音更新。ILI9341 已在實機上顯示，ESP32 能收包並繪圖，但幀率偏低，改善方案待現場測試。AudioShare 手機外放與 Python 預覽的聲畫時間差待量測。
 
 ## 待實作與驗收
 
@@ -24,6 +25,8 @@
 | 6 | 整合與量測 | 手機外放時 TFT 持續跟隨音樂。用短促測試音記錄畫面比聲音早或晚多少，並記下連線方式、擷取設定、更新率及有無掉格或中斷。 |
 
 ## 下一步
+
+依 [PERF_PLAN.md](PERF_PLAN.md) 的「現場測試步驟」，依序燒錄 `perf0_pr_4mhz`～`perf3_spi40` 量測幀率，結果記在這裡，再把選定的組合寫進預設環境。Mode B 的 `perf4_modeb_batch` 等 bars 確認有效、並和組員討論後再測。
 
 用電腦播放定頻切換的測試音，確認手機喇叭和 Python 預覽都收到訊號，再記錄兩者的聲畫時間差。TFT 可同步接線並確認初始化設定，接上後用同一段測試音重測。
 

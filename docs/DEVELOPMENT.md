@@ -36,7 +36,7 @@
 | 0 | `bars` | 柱狀頻譜 | Alex | `pc/modes/bars/` | `firmware/src/modes/bars/` |
 | 1 | `mode_b` | 模式 B（暫定名稱） | 組員 | `pc/modes/mode_b/` | `firmware/src/modes/mode_b/` |
 
-`mode_b` 是預設的暫定名稱，目前內容是一個可運作的音量條範本，組員可以整個改寫。要換成正式名稱時，照下面「改名或新增模式」的步驟做。編號就是 `pc/modes/__init__.py` 裡 `MODES` 的順序，也是實體按鈕循環切換的順序。
+`mode_b` 是預設的暫定名稱，組員已在 PR #1 把內容改寫成多層流動音浪（3 層、各 48 個取樣點）。要換成正式名稱時，照下面「改名或新增模式」的步驟做。編號就是 `pc/modes/__init__.py` 裡 `MODES` 的順序，也是實體按鈕循環切換的順序。
 
 **自己的模式資料夾**可以自由修改，不需要對方同意。**共用的檔案**（下表）會影響兩種模式，修改要開 PR，並在 PR 說明寫清楚原因，等對方看過再合併。
 
@@ -46,7 +46,7 @@
 | `pc/audio.py`、`pc/protocol.py`、`pc/gfx.py`、`pc/screen.py` | 音訊來源、封包、RGB565 畫布、模式分派 |
 | `pc/main.py`、`pc/preview.py`、`pc/link.py`、`pc/gen_headers.py` | 主迴圈、預覽視窗、序列埠、標頭檔產生器 |
 | `pc/modes/__init__.py` | 模式登錄表 |
-| `firmware/src/main.cpp`、`protocol.h`、`gfx_util.h`、`modes/modes.h` | 韌體主程式、封包、色彩工具、模式分派 |
+| `firmware/src/main.cpp`、`protocol.h`、`gfx_util.h`、`batch_gfx.h`、`modes/modes.h` | 韌體主程式、封包、色彩工具、Mode B 批次繪圖轉接層、模式分派 |
 | `firmware/host_test/`、`tools/`、`platformio.ini`、`requirements.txt` | 測試、工具與建置設定 |
 | `docs/DEVELOPMENT.md`、`docs/PROTOCOL.md`、`AGENTS.md` | 規則文件 |
 
@@ -74,7 +74,8 @@ Python 端（`pc/modes/<key>/`）：
 3. 浮點數計算（FFT、平滑、色表）放在電腦端。要給韌體用的表格（例如色階），在 `spec.py` 先算好，再由 `header_text()` 輸出成常數。
 4. `draw.py` 和 `<key>_draw.h` 的函式名稱、變數名稱和步驟要一一對應。改一邊，另一邊也要在同一個 commit 裡改。
 5. 不要在 `draw()` 裡每幀 `fillScreen`，那會讓 TFT 閃爍。只重畫有變化的區域，並負責把上一幀留下的部分補回背景。
-6. TFT 每秒大約只能整片重畫 30 次，所以每幀實際要畫的像素越少越好。
+6. TFT 整片重畫在 20 MHz SPI 下約 60 ms（每秒約 16 次），40 MHz 約 31 ms，所以每幀實際要畫的像素越少越好。呼叫次數也有成本：每次 `fillRect` 都會開始、結束一次 SPI 交易，大量寬 1 像素的呼叫會比像素量更花時間（見 [PERF_PLAN.md](PERF_PLAN.md)）。
+7. 韌體端的 `batch_gfx.h` 會把這些指令轉成 Adafruit 的 `write*` 版本做批次繪圖，這不算新增繪圖指令，模式程式不用改。
 
 ## 改了參數之後
 

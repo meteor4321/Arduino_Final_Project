@@ -74,7 +74,7 @@ python -m pc --serial COM5 --debug --paced   # 計算與送封包改用獨立執
 
 各環境的內容、欄位意義與測試步驟見 [docs/PERF_PLAN.md](docs/PERF_PLAN.md)。
 
-韌體尚未在實機上驗證，第一次燒錄先確認畫面方向、色序與是否需要反相。
+螢幕已在實機上確認能顯示。第一次燒錄時，用開機的紅綠藍自檢確認色序，再確認柱狀圖方向（低頻在左、柱子由下往上）和電腦預覽一致。開機與待機畫面的內容見 [docs/TFT_WIRING.md](docs/TFT_WIRING.md)。
 
 ## 開發與驗收
 
@@ -97,7 +97,7 @@ Arduino_Final_Project/
 │   └── modes/
 │       ├── __init__.py         模式登錄表（順序＝模式編號＝按鈕循環順序）
 │       ├── bars/               柱狀頻譜（Alex）：config／compute／spec／draw
-│       └── mode_b/             模式 B，暫定名稱（組員）：目前是音量條範本
+│       └── mode_b/             模式 B，暫定名稱（組員）：多層流動音浪
 ├── firmware/
 │   ├── src/                    ESP32 韌體（PlatformIO）
 │   │   ├── main.cpp            TFT 初始化、封包接收、按鈕、模式回報

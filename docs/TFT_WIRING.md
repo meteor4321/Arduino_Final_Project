@@ -40,7 +40,7 @@ SPI 的時脈線和資料線可以讓好幾個裝置共用，例如螢幕、SD �
 
 ### 燒錄後應該看到什麼
 
-開機時螢幕會依序全紅、全綠、全藍各 0.5 秒，接著顯示 READY、waiting for PC 和目前模式。執行 `python -m pc --serial COMx` 後，板載藍色 LED 會隨著收到的封包閃爍，畫面切成頻譜。
+開機時螢幕會依序全紅、全綠、全藍各 0.5 秒，接著顯示 Music Visualizer／ILI9341 Ready 開機畫面 1.5 秒，再進入待機畫面：READY、waiting for PC、目前模式（開機預設模式 0，柱狀頻譜），最下面兩行是 baud 和 SPI 時脈。執行 `python -m pc --serial COMx` 後，板載藍色 LED 會隨著收到的封包閃爍，畫面切成頻譜。燒的是 `perf*` 幀率測試環境時，畫面最上方還會多一行除錯覆蓋層（見 [PERF_PLAN.md](PERF_PLAN.md)）。
 
 | 現象 | 代表什麼 |
 | --- | --- |
