@@ -4,7 +4,7 @@
 
 > **螢幕已改為 ILI9341（2026-12-10）**：原本的 ST7789 模組是硬體瑕疵，換成 ILI9341 後正常顯示。組員的 PR #1 已經把主程式換成 ILI9341，但初始化用了 `tft.begin(4000000)`（4 MHz）；本分支 `alex/integrate-ili9341-perf` 的預設環境已修正為 20 MHz，並保留 4 MHz 的 PlatformIO 環境 `perf0_pr_4mhz` 當比較基準。
 
-> 本計劃動到共用檔案（`firmware/src/main.cpp`、`protocol.h`、`pc/` 主程式、`platformio.ini`、`tools/`、`docs/`），依 [DEVELOPMENT.md](DEVELOPMENT.md) 需要開 PR，並請組員確認後再合併。
+> 本計劃動到共用檔案（`firmware/src/main.cpp`、`pc/` 主程式、`platformio.ini`、`tools/`、`docs/`），依 [DEVELOPMENT.md](DEVELOPMENT.md) 需要開 PR，並請組員確認後再合併。
 
 ## 1. 結論
 
@@ -35,7 +35,7 @@
 | 編號 | 方案 | 對應原因 | 信心度與依據 | 外觀變化 |
 | --- | --- | --- | --- | --- |
 | 1 | 修正 PR #1 的 4 MHz SPI，改回 20 MHz | 4 MHz 下 bars 每幀傳輸約 120 ms（約每秒 8 幀） | 高。傳輸時間與時脈成反比，20 MHz 約 25 ms。以 PlatformIO 環境 `perf0_pr_4mhz`（4 MHz 基準）對 `perf1_spi20` 比較；預設環境 `nodemcu-32s` 也是 20 MHz | 無 |
-| 2 | 除錯覆蓋層與延遲量測（`--debug`） | 前提：沒有實測就無法判斷 | 必做，是量測工具，所有環境都會帶，要最先實作 | 只在除錯時顯示 |
+| 2 | 除錯覆蓋層（編譯旗標 `PERF_OVERLAY`） | 前提：沒有實測就無法判斷 | 必做，是量測工具，所有 `perf*` 環境都會開，要最先實作 | 只在 `perf*` 環境顯示 |
 | 3 | bars 改成只重畫每根柱子變色的範圍（dirty span） | 重畫量是實際變化的約 5 倍 | 高。模擬顯示寫入量從約 30,000 降到約 8,800 像素（降到原本的 29%），畫面逐像素相同，可用 `tools/check.py` 驗證 | 無 |
 | 4 | SPI 時脈從 20 MHz 提高到 40 MHz（不穩定時退到 26.7 MHz） | 傳輸時間與時脈成反比 | 高（傳輸速度一定會加倍）。ILI9341 規格書寫的寫入時脈上限只有 10 MHz，但 Adafruit_ILI9341 在 ESP32 上的預設值就是 40 MHz，實務上普遍可用；是否穩定要靠現場目視確認 | 無（不穩定時會出現雜點） |
 | 5 | 條件式：把送封包移出 Tk 預覽迴圈 | 電腦端送封包頻率可能不足 | 只在方案 2 量到「ESP32 每秒收到的幀數明顯低於 60」時才做 | 無 |
@@ -65,20 +65,14 @@ Mode B（同一段合成音樂、PR #1 的 `mode_b`）：每幀平均寫入 2,49
 
 ## 3. 測試流程設計
 
-### 為什麼不用「每個方案一個 commit，再 git switch」
+### 同一份程式碼，用 PlatformIO 環境切換
 
-- 韌體和電腦端要用同一個版本，切 commit 很容易出現一邊沒更新的情況。
-- 現場每次切換都要確認工作區乾淨、PlatformIO 有重新編譯，容易出錯。
-- 每次都要重新確認燒進去的是哪一版，比較結果容易對錯版本。
-
-### 建議做法：同一份程式碼，用 PlatformIO 環境切換
-
-所有方案都以編譯旗標控制。`platformio.ini` 有下列環境，每一個都在前一個的基礎上多開一項，名稱前綴數字讓 PlatformIO 側欄照測試順序排列。Alex 在 VS Code 的 PlatformIO 側欄選環境、按 Upload，就能燒入對應的組合，**不需要切 branch，電腦端程式也不用動**（每個方案的畫面都和現行逐像素相同，電腦端完全共用）。除錯覆蓋層（方案 2）在所有環境都有。
+所有方案都以編譯旗標控制。`platformio.ini` 有下列環境，每一個都在前一個的基礎上多開一項，名稱前綴數字讓 PlatformIO 側欄照測試順序排列。Alex 在 VS Code 的 PlatformIO 側欄選環境、按 Upload，就能燒入對應的組合，**不需要切 branch，電腦端程式也不用動**（每個方案的畫面都和現行逐像素相同，電腦端完全共用）。除錯覆蓋層（方案 2）在所有 `perf*` 環境都以 `-D PERF_OVERLAY=1` 開啟，預設環境 `nodemcu-32s` 不開。
 
 | 環境 | `PERF_SPI_HZ` | `PERF_DIRTY_SPAN` | 用途 | 狀態 |
 | --- | --- | --- | --- | --- |
-| `perf0_pr_4mhz` | 4000000 | 0 | PR #1 原本的 4 MHz，作為基準 | 已加入 |
-| `perf1_spi20` | 20000000 | 0 | 方案 1：修正為 20 MHz | 已加入 |
+| `perf0_pr_4mhz` | 4000000 | 0 | PR #1 原本的 4 MHz，作為基準 | 已加入（覆蓋層實作時補上 `PERF_OVERLAY=1`） |
+| `perf1_spi20` | 20000000 | 0 | 方案 1：修正為 20 MHz | 已加入（覆蓋層實作時補上 `PERF_OVERLAY=1`） |
 | `perf2_dirty` | 20000000 | 1 | 再加方案 3：dirty span | 尚未實作 |
 | `perf3_spi40` | 40000000 | 1 | 再加方案 4：40 MHz | 尚未實作 |
 | `perf3b_spi27` | 26666666 | 1 | 40 MHz 出現雜點時的退路 | 尚未實作 |
@@ -89,61 +83,53 @@ Mode B（同一段合成音樂、PR #1 的 `mode_b`）：每幀平均寫入 2,49
 
 ### 現場測試步驟
 
-每一步都執行 `python -m pc --serial COMx --debug`，播放同一段音樂 30 秒，在 bars 模式下拍下螢幕上方的覆蓋層數字。燒錄前記得先關掉電腦端程式（COM 埠會被占用）。
+每一步都執行 `python -m pc --serial COMx --debug`，播放同一段音樂 30 秒，在 bars 模式下拍下螢幕上方的覆蓋層數字（`fps`、`rx`、`drw`、`gap`），並記下終端機每秒印出的實際送出幀數。燒錄前記得先關掉電腦端程式（COM 埠會被占用）。
 
 1. 燒入 `perf0_pr_4mhz`，記錄基準。
 2. 燒入 `perf1_spi20`，確認改回 20 MHz 的效果。
 3. 燒入 `perf2_dirty`，確認 dirty span 的效果。
 4. 燒入 `perf3_spi40`，目視檢查畫面有沒有雜點或錯位；有的話改燒 `perf3b_spi27` 再測一次。
-5. 看覆蓋層的 `rx` 欄位：bars 明顯低於 60，代表電腦端送得不夠快，再實作方案 5。
+5. 看覆蓋層的 `rx` 欄位：bars 明顯低於 60 時，對照終端機的送出幀數。送出幀數本身就低，代表電腦端送得不夠快，再實作方案 5；送出幀數正常但 `rx` 低，或行尾出現 `crc`，代表序列埠傳輸有問題。
 6. 把結果記到 `docs/PROGRESS.md`，並把預設環境的 `PERF_SPI_HZ` 設成選定的值。
 7. 以上都確認有效後，才開始 Mode B（方案 6、7）：先和組員確認，再燒入 `perf4_modeb_batch`，切到 Mode B 比較 `drw` 與 `rx`。
 
-## 4. 方案 2：除錯覆蓋層與延遲量測
+## 4. 方案 2：除錯覆蓋層
 
 ### 使用方式
 
-- 電腦端：`python -m pc --serial COMx --debug`。不加 `--debug` 時行為和現在完全相同。
-- 韌體：不需要另外燒錄。收到電腦送來的除錯開啟封包才顯示覆蓋層；超過 3 秒沒收到就自動關閉，並把覆蓋區塗回背景。
+- 韌體：以編譯旗標 `PERF_OVERLAY` 控制。所有 `perf*` 環境的 `build_flags` 加 `-D PERF_OVERLAY=1`，燒 `perf*` 環境就會顯示；預設環境 `nodemcu-32s` 不開，正式版本不受影響。不需要新增封包格式，也不需要電腦端參數。
+- 電腦端（選用）：`python -m pc --serial COMx --debug`，每秒在終端機印一行實際送出幀數與 `write` 失敗次數。不加 `--debug` 時行為和現在完全相同。
 
-### 顯示內容（螢幕最上方 0～16 列，每秒更新一次）
-
-bars 的柱頂最高到第 17 列（`BASELINE_Y − MAX_BAR_H` = 224 − 207），組員新版 `mode_b` 的波形在第 20～220 列，所以 0～16 列可以放兩行 6×8 的文字，不會蓋到圖形。
+### 顯示內容（螢幕最上方一行，每秒更新一次）
 
 ```
-rx 61 draw 58 skip 3 crc 0 spi 40M
-drw 4.1/9.8ms gap 31ms lat 12/19ms
+fps 58 rx 61 drw 4.1/9.8ms gap 31 spi 20M
 ```
 
-| 欄位 | 定義（全部實測，不是估算） |
-| --- | --- |
-| `rx` | 過去 1 秒內 CRC 正確的幀數 |
-| `draw` | 過去 1 秒內實際呼叫 `screen.onFrame` 並畫完的次數 |
-| `skip` | 收到但被同一輪較新的幀取代、沒有畫出的幀數 |
-| `crc` | 過去 1 秒的 CRC 錯誤數（`FrameReader` 加計數器） |
-| `spi` | 目前編譯設定的 SPI 時脈，確認燒對環境 |
-| `drw` | `screen.onFrame` 前後用 `micros()` 量的繪圖時間，平均／最大。Adafruit 的寫入是阻塞式的，量到的就是實際傳輸時間 |
-| `gap` | 兩次繪圖完成之間的最大間隔，反映最卡的一下 |
-| `lat` | 電腦端量測的往返延遲，平均／最大，見下節 |
+覆蓋層只畫在第 0～8 列（一行 6×8 的文字）。bars 的柱頂最高到第 17 列（`BASELINE_Y − MAX_BAR_H` = 224 − 207），組員新版 `mode_b` 的波形在第 20～220 列，所以不會蓋到圖形。只在收到資料、正在繪圖時顯示，待機畫面不畫。
 
-覆蓋層本身的繪圖時間不計入 `drw`。文字用 `setTextColor(前景, 背景)` 直接覆寫，不需要先清除。
+| 欄位 | 白話 | 定義（全部實測，不是估算） |
+| --- | --- | --- |
+| `fps` | 實際幀率，最重要的數字 | 過去 1 秒實際呼叫 `screen.onFrame` 並畫完的次數 |
+| `rx` | 收到幾幀，用來判斷瓶頸在電腦端／序列埠還是畫圖 | 過去 1 秒 CRC 正確的幀數 |
+| `drw` | 畫一幀要多久，各方案就是在縮短它 | `screen.onFrame` 前後用 `micros()` 量的繪圖時間，平均／最大（ms）。Adafruit 的寫入是阻塞式的，量到的就是實際傳輸時間 |
+| `gap` | 最卡的一下 | 過去 1 秒兩次繪圖完成之間的最大間隔（ms） |
+| `spi` | 確認燒對環境 | 編譯設定的 SPI 時脈（`PERF_SPI_HZ`） |
+| `crc` | 傳輸中壞掉的幀 | 過去 1 秒的 CRC 錯誤數（`FrameReader` 加計數器）。只在大於 0 時才附加在行尾，例如 `crc 3`，平常不占位置 |
 
-### 延遲量測（往返，實測）
+- 覆蓋層本身的繪圖時間不計入 `drw`，也從 `gap` 扣除（每秒畫一次文字約需數 ms，不扣會被誤算成卡頓）。
+- 文字用 `setTextColor(前景, 背景)` 直接覆寫，不需要先清除；行長變短時在行尾補空白，把上一次較長的文字蓋掉。
+- 模式切換或逾時重畫整個畫面時，覆蓋層會被清掉，下一秒自動畫回來。
 
-1. 除錯模式下，ESP32 每畫完一幀，就回傳確認封包 `A5 5D | seq | crc8(seq)`。
-2. 電腦端在 `link.send()` 時記下每個 seq 的 `time.perf_counter()`，收到確認時計算差值。
-3. 這個數字是「電腦呼叫 write → 序列傳輸 → ESP32 解析並畫完 → 確認封包傳回電腦」的實測往返時間，是「封包送出到畫面寫入完成」的上限（多算了回程約 1 ms 加上 USB 輪詢延遲）。面板本身的掃描延遲（最多約 16.7 ms）不包含在內。
-4. 電腦端每秒送一次除錯封包 `A5 5C | flags | lat_avg_ms | lat_max_ms | crc8`（延遲以 ms 為單位，超過 255 時以 255 表示），ESP32 收到後顯示在 `lat` 欄位。`flags` 的 bit0 = 開啟覆蓋層。
-5. 電腦端也在終端機每秒印一行：實際送出幀數、`write` 失敗次數、收到確認數、延遲平均／最大。
+往返延遲量測（畫面比聲音晚多少）不屬於幀率優化，延後到 [PROGRESS.md](PROGRESS.md) 第 6 項量測聲畫時間差時再做。
 
 ### 要改的檔案
 
-- `pc/protocol.py`、`firmware/src/protocol.h`：新增 `SYNC_DEBUG = 0x5C`、`SYNC_ACK = 0x5D` 與編解碼；`FrameReader` 要能分辨幀與除錯封包，並加 CRC 錯誤計數。常數透過 `pc/config.py` 或 `pc/protocol.py`，再由 `python -m pc.gen_headers` 產生到 `generated/common_spec.h`。
-- `pc/link.py`：記錄送出時間、解析確認封包（目前的 `ReportReader` 只認 `5B`，要一起處理 `5D`）。
-- `pc/main.py`：`--debug` 參數，每秒送除錯封包並印統計。
-- `firmware/src/main.cpp`：統計、覆蓋層與確認封包。覆蓋層只在韌體上有，`Screen`／模式繪圖不變，所以 parity 測試不受影響。
-- `tools/check.py`：加上新封包的編解碼與重新同步測試，雜訊位元組中夾帶 `5C`／`5D` 封包時，一般幀的解析不能受影響。
-- `docs/PROTOCOL.md`、`README.md`：補上 `--debug` 與新封包格式。
+- `firmware/src/main.cpp`：`#if PERF_OVERLAY` 包住統計與覆蓋層繪圖。覆蓋層只在韌體上有，`Screen`／模式繪圖不變，所以 parity 測試不受影響。
+- `firmware/src/protocol.h`：`FrameReader` 加 CRC 錯誤計數（不改封包格式；`pc/protocol.py` 的 `FrameReader` 要不要同步加，看 `tools/check.py` 是否比對兩邊的介面）。
+- `platformio.ini`：所有 `perf*` 環境的 `build_flags` 加 `-D PERF_OVERLAY=1`。
+- `pc/main.py`、`pc/link.py`（選用）：`--debug` 參數，每秒印出實際送出幀數與 `write` 失敗次數，不改封包。
+- `README.md`：補上 `--debug` 與 `perf*` 環境會顯示覆蓋層的說明。
 
 ## 5. 方案 3：bars 只重畫變色的範圍（dirty span）
 
