@@ -11,6 +11,8 @@
 // 幀率測試用的編譯旗標（platformio.ini 的 perf* 環境設定，說明見 docs/PERF_PLAN.md）：
 //   PERF_SPI_HZ   SPI 時脈，預設 20 MHz。
 //   PERF_OVERLAY  1＝在螢幕最上方顯示除錯覆蓋層（fps、rx、drw、gap、spi），預設 0。
+//   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 0。
+//   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
@@ -19,6 +21,7 @@
 #include "generated/common_spec.h"
 #include "modes/modes.h"
 #include "protocol.h"
+#include "batch_gfx.h"
 
 constexpr int PIN_LED = 2;
 // SPI 時脈：預設 20 MHz（杜邦線接線時 40 MHz 容易出錯）。幀率測試用的 PlatformIO 環境
@@ -29,11 +32,25 @@ constexpr int PIN_LED = 2;
 #ifndef PERF_OVERLAY
 #define PERF_OVERLAY 0
 #endif
+#ifndef PERF_MODEB_BATCH
+#define PERF_MODEB_BATCH 0
+#endif
 constexpr uint32_t LED_BLINK_MS = 20;
 
 Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 Screen<Adafruit_ILI9341> screen(tft, 0);  // 開機預設模式 0（bars）
 FrameReader reader;
+
+// 畫一幀。PERF_MODEB_BATCH=1 時 Mode B 走批次繪圖；覆蓋層在這之外畫，不會落在交易內。
+void drawFrame(uint8_t mode, const uint8_t *payload, uint8_t len) {
+#if PERF_MODEB_BATCH
+  if (mode == MODE_MODE_B) {
+    drawFrameBatched(screen, mode, payload, len);
+    return;
+  }
+#endif
+  screen.onFrame(mode, payload, len);
+}
 
 uint32_t lastFrameMs = 0;
 uint32_t lastReportMs = 0;
@@ -220,10 +237,10 @@ void loop() {
     }
 #if PERF_OVERLAY
     uint32_t drawStartUs = micros();
-    screen.onFrame(latestMode, latest, latestLen);
+    drawFrame(latestMode, latest, latestLen);
     perfFrameDrawn(drawStartUs, micros());
 #else
-    screen.onFrame(latestMode, latest, latestLen);
+    drawFrame(latestMode, latest, latestLen);
 #endif
     lastFrameMs = now;
   } else if (!standby && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {

@@ -4,7 +4,7 @@
 2. 封包編碼、解碼與重新同步
 3. 每個模式都能計算、編碼並畫出 payload，長度符合登錄的 PAYLOAD_SIZE
 4. 若電腦上有 g++：編譯 firmware/host_test/parity.cpp，與 Python 預覽逐像素比對
-   （bars 的 dirty span 新路徑與 PERF_DIRTY_SPAN=0 舊路徑各編一次）
+   （bars 的 dirty span 新路徑、PERF_DIRTY_SPAN=0 舊路徑、Mode B 批次繪圖轉接層各編一次）
    （含模式切換、雜訊位元組、CRC 錯誤與非目前模式的幀）
 """
 
@@ -127,9 +127,11 @@ def check_parity(stream, switches, shots):
     if compiler is None:
         print("略過  韌體逐像素比對（找不到 g++／clang++）")
         return
-    # 韌體預設路徑之外，再用舊的整根重畫路徑（PERF_DIRTY_SPAN=0）編一次，兩者都要和 Python 預覽一致。
+    # 韌體預設路徑之外，再用舊的整根重畫路徑（PERF_DIRTY_SPAN=0）與 Mode B 批次繪圖轉接層
+    # （PARITY_MODEB_BATCH=1）各編一次，全部都要和 Python 預覽一致。
     for name, flags in (("韌體與 Python 預覽逐像素一致", []),
-                        ("韌體舊繪圖路徑（PERF_DIRTY_SPAN=0）與 Python 預覽逐像素一致", ["-DPERF_DIRTY_SPAN=0"])):
+                        ("韌體舊繪圖路徑（PERF_DIRTY_SPAN=0）與 Python 預覽逐像素一致", ["-DPERF_DIRTY_SPAN=0"]),
+                        ("Mode B 批次繪圖轉接層與 Python 預覽逐像素一致", ["-DPARITY_MODEB_BATCH=1"])):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             exe = tmp / "parity.exe"
