@@ -27,5 +27,6 @@ SCREEN_H = 240
 PIN_TFT_CS = 27
 PIN_TFT_DC = 26
 PIN_TFT_RST = 25
+PIN_TFT_BL = 32  # 背光：韌體開機時輸出高電位；BL 改接 3.3V 時這支腳不影響。
 PIN_MODE_BUTTON = 33  # 模式切換按鈕：一端接 GPIO33，另一端接 GND（使用內建上拉）。
 BUTTON_DEBOUNCE_MS = 30

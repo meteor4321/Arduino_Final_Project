@@ -32,6 +32,7 @@ constexpr int SCREEN_H = {config.SCREEN_H};
 constexpr int PIN_TFT_CS = {config.PIN_TFT_CS};
 constexpr int PIN_TFT_DC = {config.PIN_TFT_DC};
 constexpr int PIN_TFT_RST = {config.PIN_TFT_RST};
+constexpr int PIN_TFT_BL = {config.PIN_TFT_BL};
 constexpr int PIN_MODE_BUTTON = {config.PIN_MODE_BUTTON};
 constexpr uint32_t BUTTON_DEBOUNCE_MS = {config.BUTTON_DEBOUNCE_MS};
 
