@@ -2,6 +2,8 @@
 
 給接手實作的 AI 助理與 Alex 使用。目標是在**不改變畫面外觀**的前提下提高 `bars` 模式在 TFT 上的實際更新率，並提供可靠的實機量測工具，讓 Alex 能在現場逐一套用、比較每個方案。
 
+> **螢幕已改為 ILI9341（2026-12-10）**：原本的 ST7789 模組是硬體瑕疵，換成 ILI9341 後正常顯示。repo 的主程式（`main.cpp`）目前仍是 ST7789 驅動，所以實作時要先完成下面的「前置步驟：主程式改用 ILI9341」。
+
 > 本計劃動到共用檔案（`firmware/src/main.cpp`、`protocol.h`、`pc/` 主程式、`platformio.ini`、`tools/`、`docs/`），依 [DEVELOPMENT.md](DEVELOPMENT.md) 需要開 PR，並請組員確認後再合併。
 
 ## 1. 結論
@@ -17,13 +19,23 @@
 - 第 49 到 52 格（約 100 ms），可以看到新的高柱從最左邊一路往右出現；第 4、5、16、17 格也有單根柱子只畫了一半（柱頂顏色和柱身對不上）。這符合第 1、2 點：單幀繪圖時間長，而且看得到繪製過程。
 - 影片是手持拍攝，而且只有 30 fps，無法精確量出更新率，所以第一步要先做實機量測（方案 0）。
 
+## 前置步驟：主程式改用 ILI9341
+
+兩顆控制器的 SPI 寫入方式相同：設定繪圖範圍用 0x2A／0x2B，寫入像素用 0x2C，每個像素都是 RGB565 的 16 位元。Adafruit_ILI9341 和 Adafruit_ST7789 也都繼承自 `Adafruit_SPITFT`，`fillRect` 走同一段程式。所以後面的模擬數字、方案 1 的做法和 parity 測試都不受影響，只需要改初始化的部分：
+
+- `firmware/src/main.cpp`：`#include <Adafruit_ILI9341.h>`，宣告 `Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);` 和 `Screen<Adafruit_ILI9341>`。初始化改成 `tft.begin(PERF_SPI_HZ);`（ILI9341 在 `begin()` 直接帶入時脈，不需要 `init()` 加 `setSPISpeed()`），再接 `setRotation(TFT_ROTATION)`。`ST77XX_RED` 等顏色常數改成 `ILI9341_RED` 等。
+- `platformio.ini` 的 `[env:nodemcu-32s]`：`lib_deps` 把 `Adafruit ST7735 and ST7789 Library` 換成 `adafruit/Adafruit ILI9341@^1.6.0`。
+- `pc/preview.py` 的視窗標題把「ST7789」改成「ILI9341」。
+- 方向與色序：Adafruit_ILI9341 的 `setRotation(1)` 是橫向 320×240，並且已經設定 BGR 色序，一般不需要反相。燒錄後用開機的紅、綠、藍自檢確認顏色正確，再確認柱狀圖的方向（低頻在左、柱子由下往上）和電腦預覽一致。
+- 驗收：`pio run` 編譯成功、`python tools/check.py` 通過，實機自檢顏色正確。
+
 ## 2. 方案總覽（依信心度由高到低）
 
 | 順序 | 方案 | 對應原因 | 信心度與依據 | 外觀變化 |
 | --- | --- | --- | --- | --- |
 | 0 | 除錯覆蓋層與延遲量測（`--debug`） | 前提：沒有實測就無法判斷 | 必做，是後續所有比較的依據 | 只在除錯時顯示 |
 | 1 | bars 改成只重畫每根柱子變色的範圍（dirty span） | 重畫量是實際變化的約 5 倍 | 高。模擬顯示寫入量從約 30,000 降到約 8,800 像素（降到原本的 29%），畫面逐像素相同，可用 `tools/check.py` 驗證 | 無 |
-| 2 | SPI 時脈從 20 MHz 提高到 40 MHz（不穩定時退到 26.7 MHz） | 傳輸時間與時脈成反比 | 高（速度一定會加倍）。剩下的風險在杜邦線上是否穩定，要靠現場目視確認 | 無（不穩定時會出現雜點） |
+| 2 | SPI 時脈從 20 MHz 提高到 40 MHz（不穩定時退到 26.7 MHz） | 傳輸時間與時脈成反比 | 高（傳輸速度一定會加倍）。ILI9341 規格書寫的寫入時脈上限只有 10 MHz，但 Adafruit_ILI9341 在 ESP32 上的預設值就是 40 MHz，實務上普遍可用；是否穩定要靠現場目視確認 | 無（不穩定時會出現雜點） |
 | 3 | 條件式：把送封包移出 Tk 預覽迴圈 | 電腦端送封包頻率可能不足 | 只在方案 0 量到「ESP32 每秒收到的幀數明顯低於 60」時才做 | 無 |
 
 模擬數字（`python tools/perf_sim.py`，使用合成音樂；換算假設 SPI 沒有空檔，只能當相對比較）：
@@ -148,6 +160,7 @@ drw 4.1/9.8ms gap 31ms lat 12/19ms
 
 - `main.cpp` 的 `TFT_SPI_HZ` 改成 `PERF_SPI_HZ` 巨集，預設值由 `platformio.ini` 的 `build_flags` 提供。ESP32 的 SPI 時脈是 80 MHz 整數分頻，所以只選 40、26.67、20 MHz 這幾個值。
 - 覆蓋層的 `spi` 欄位顯示實際設定值。
+- ILI9341 的規格書把寫入時脈週期下限定為 100 ns，也就是 10 MHz；目前用的 20 MHz 本來就已經超出規格。實務上多數模組在 40 MHz 都能正常運作，Adafruit_ILI9341 在 ESP32 上的預設時脈也是 40 MHz（`Adafruit_ILI9341.cpp` 的 `SPI_DEFAULT_FREQ`）。超出規格時常見的失敗現象是色塊、錯位或雜點，所以要用目視驗收。
 - 驗收：`perf_all` 連續播放 1 分鐘，畫面沒有雜點、錯位或殘留色塊。有問題就改用 26.67 MHz。
 
 ## 7. 方案 3（條件式）：電腦端送封包脫離 Tk 迴圈
@@ -160,6 +173,6 @@ drw 4.1/9.8ms gap 31ms lat 12/19ms
 
 ## 8. 交付順序與分支
 
-1. 在分支上依序 commit：方案 0 → 方案 1 → 方案 2（含 `platformio.ini` 環境）→ 文件更新。每個 commit 都要通過 `python tools/check.py`。
+1. 在分支上依序 commit：前置步驟（主程式改用 ILI9341）→ 方案 0 → 方案 1 → 方案 2（含 `platformio.ini` 環境）→ 文件更新。每個 commit 都要通過 `python tools/check.py`。
 2. 開 PR 到 `main`，說明動到哪些共用檔案，並請組員確認。
 3. 現場測試後，依結果決定是否做方案 3，以及預設的 SPI 時脈，再開後續 PR 移除比較用的舊路徑。
