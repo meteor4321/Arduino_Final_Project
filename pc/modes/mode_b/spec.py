@@ -1,46 +1,110 @@
-"""模式 B 的 TFT 規格（範本）：版面、色表與 payload 格式。
 
-python -m pc.gen_headers 會把 header_text() 輸出成 firmware/src/generated/mode_b_spec.h。
-"""
+"""Mode B：多層音浪資料格式。"""
 
-from ... import config as common
 from ...gfx import rgb565
 from . import config as cfg
 
-# payload：1 B，音量 0～255
-PAYLOAD_SIZE = 1
 
-BAR_X = 20
-BAR_W = common.SCREEN_W - BAR_X * 2
-BAR_H = 40
-BAR_Y = (common.SCREEN_H - BAR_H) // 2
+LAYERS = cfg.LAYERS
+POINT_COUNT = cfg.POINT_COUNT
+
+PAYLOAD_SIZE = LAYERS * POINT_COUNT
+
+WAVE_X = cfg.WAVE_X
+CENTER_Y = cfg.CENTER_Y
+AMPLITUDE = cfg.AMPLITUDE
+X_STEP = cfg.X_STEP
+LINE_WIDTH = cfg.LINE_WIDTH
+
+# 每兩個原始取樣點間插入三個繪圖區段
+SUB_STEP = 1
+SUB_COUNT = X_STEP // SUB_STEP
+
+SEGMENTS = (
+    (POINT_COUNT - 1) * SUB_COUNT + 1
+)
 
 BG_565 = rgb565(cfg.BACKGROUND_RGB)
-TRACK_565 = rgb565(cfg.TRACK_RGB)
-LEVEL_565 = rgb565(cfg.LEVEL_RGB)
+GRID_565 = rgb565(cfg.GRID_RGB)
+
+WAVE_565 = tuple(
+    rgb565(c)
+    for c in cfg.WAVE_COLORS
+)
 
 
-def encode_payload(level_db):
-    fraction = (level_db - cfg.LEVEL_MIN_DB) / (cfg.LEVEL_MAX_DB - cfg.LEVEL_MIN_DB)
-    return bytes([round(min(max(fraction, 0.0), 1.0) * 255)])
+def encode_payload(waves):
+
+    return bytes(
+        round(
+            (
+                min(max(float(v), -1.0), 1.0)
+                + 1.0
+            ) * 127.5
+        )
+        for layer in waves
+        for v in layer
+    )
 
 
-def level_width(value):
-    """payload 的 0～255 → 像素寬度，與韌體相同的整數換算。"""
-    return (value * BAR_W + 127) // 255
+def value_y(value):
+
+    return (
+        CENTER_Y + AMPLITUDE
+        - (value * AMPLITUDE * 2 + 127)
+        // 255
+    )
+
+
+def segment_y(payload, layer, i):
+
+    offset = layer * POINT_COUNT
+
+    j = i // SUB_COUNT
+    remainder = i % SUB_COUNT
+
+    y0 = value_y(payload[offset + j])
+
+    j1 = min(j + 1, POINT_COUNT - 1)
+
+    y1 = value_y(payload[offset + j1])
+
+    return (
+        y0 * (SUB_COUNT - remainder)
+        + y1 * remainder
+        + SUB_COUNT // 2
+    ) // SUB_COUNT
 
 
 def header_text():
+
+    colors = ", ".join(
+        f"0x{c:04X}"
+        for c in WAVE_565
+    )
+
     return f"""namespace mode_b {{
 
+constexpr int LAYERS = {LAYERS};
+constexpr int POINT_COUNT = {POINT_COUNT};
 constexpr int PAYLOAD_SIZE = {PAYLOAD_SIZE};
-constexpr int BAR_X = {BAR_X};
-constexpr int BAR_Y = {BAR_Y};
-constexpr int BAR_W = {BAR_W};
-constexpr int BAR_H = {BAR_H};
+
+constexpr int WAVE_X = {WAVE_X};
+constexpr int CENTER_Y = {CENTER_Y};
+constexpr int AMPLITUDE = {AMPLITUDE};
+constexpr int X_STEP = {X_STEP};
+constexpr int LINE_WIDTH = {LINE_WIDTH};
+
+constexpr int SUB_STEP = {SUB_STEP};
+constexpr int SUB_COUNT = {SUB_COUNT};
+constexpr int SEGMENTS = {SEGMENTS};
+
 constexpr uint16_t BG_565 = 0x{BG_565:04X};
-constexpr uint16_t TRACK_565 = 0x{TRACK_565:04X};
-constexpr uint16_t LEVEL_565 = 0x{LEVEL_565:04X};
+constexpr uint16_t GRID_565 = 0x{GRID_565:04X};
+
+constexpr uint16_t WAVE_565[LAYERS] = {{
+    {colors}
+}};
 
 }}  // namespace mode_b
 """

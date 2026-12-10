@@ -1,26 +1,121 @@
-"""模式 B 的繪圖（範本），與 firmware/src/modes/mode_b/mode_b_draw.h 逐行對應。"""
+
+"""Mode B：多層流動音浪繪圖。"""
 
 from . import spec
 
 
 class View:
+
     def __init__(self):
         self.reset()
 
     def reset(self):
-        self.prevW = 0
+
+        self.prev = [
+            [
+                spec.CENTER_Y
+                for _ in range(spec.SEGMENTS)
+            ]
+            for _ in range(spec.LAYERS)
+        ]
+
+        self.valid = False
 
 
 def begin(gfx, view):
+
     gfx.fillScreen(spec.BG_565)
-    gfx.fillRect(spec.BAR_X, spec.BAR_Y, spec.BAR_W, spec.BAR_H, spec.TRACK_565)
+
+    gfx.drawFastHLine(
+        spec.WAVE_X,
+        spec.CENTER_Y,
+        spec.SEGMENTS * spec.SUB_STEP,
+        spec.GRID_565
+    )
+
     view.reset()
 
 
 def draw(gfx, view, payload):
-    w = spec.level_width(payload[0])
-    if w > view.prevW:
-        gfx.fillRect(spec.BAR_X + view.prevW, spec.BAR_Y, w - view.prevW, spec.BAR_H, spec.LEVEL_565)
-    elif w < view.prevW:
-        gfx.fillRect(spec.BAR_X + w, spec.BAR_Y, view.prevW - w, spec.BAR_H, spec.TRACK_565)
-    view.prevW = w
+
+    current = [
+        [
+            spec.segment_y(payload, k, i)
+            for i in range(spec.SEGMENTS)
+        ]
+        for k in range(spec.LAYERS)
+    ]
+
+    for i in range(spec.SEGMENTS):
+
+        j = max(0, i - 1)
+
+        x = spec.WAVE_X + i * spec.SUB_STEP
+
+        changed = not view.valid
+
+        for k in range(spec.LAYERS):
+
+            if (
+                current[k][i] != view.prev[k][i]
+                or current[k][j] != view.prev[k][j]
+            ):
+                changed = True
+
+        if not changed:
+            continue
+
+        # 清除所有舊音浪
+        if view.valid:
+
+            for k in range(spec.LAYERS):
+
+                top = min(
+                    view.prev[k][j],
+                    view.prev[k][i]
+                )
+
+                bottom = max(
+                    view.prev[k][j],
+                    view.prev[k][i]
+                )
+
+                gfx.fillRect(
+                    x,
+                    top,
+                    spec.SUB_STEP,
+                    bottom - top + spec.LINE_WIDTH,
+                    spec.BG_565
+                )
+
+        # 恢復中心線
+        gfx.drawFastHLine(
+            x,
+            spec.CENTER_Y,
+            spec.SUB_STEP,
+            spec.GRID_565
+        )
+
+        # 紫色在後，青色在前
+        for k in reversed(range(spec.LAYERS)):
+
+            top = min(
+                current[k][j],
+                current[k][i]
+            )
+
+            bottom = max(
+                current[k][j],
+                current[k][i]
+            )
+
+            gfx.fillRect(
+                x,
+                top,
+                spec.SUB_STEP,
+                bottom - top + spec.LINE_WIDTH,
+                spec.WAVE_565[k]
+            )
+
+    view.prev = current
+    view.valid = True

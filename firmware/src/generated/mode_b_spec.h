@@ -4,13 +4,25 @@
 
 namespace mode_b {
 
-constexpr int PAYLOAD_SIZE = 1;
-constexpr int BAR_X = 20;
-constexpr int BAR_Y = 100;
-constexpr int BAR_W = 280;
-constexpr int BAR_H = 40;
-constexpr uint16_t BG_565 = 0x0021;
-constexpr uint16_t TRACK_565 = 0x10E5;
-constexpr uint16_t LEVEL_565 = 0x369E;
+constexpr int LAYERS = 3;
+constexpr int POINT_COUNT = 48;
+constexpr int PAYLOAD_SIZE = 144;
+
+constexpr int WAVE_X = 16;
+constexpr int CENTER_Y = 120;
+constexpr int AMPLITUDE = 100;
+constexpr int X_STEP = 6;
+constexpr int LINE_WIDTH = 1;
+
+constexpr int SUB_STEP = 1;
+constexpr int SUB_COUNT = 6;
+constexpr int SEGMENTS = 283;
+
+constexpr uint16_t BG_565 = 0x0022;
+constexpr uint16_t GRID_565 = 0x10E5;
+
+constexpr uint16_t WAVE_565[LAYERS] = {
+    0x269D, 0x63DF, 0xD35E
+};
 
 }  // namespace mode_b
