@@ -7,6 +7,10 @@
 //   3. 待機畫面：顯示 READY、waiting for PC 與目前模式，直到收到目前模式的第一幀。
 //   4. 收到資料後清畫面、開始繪製；超過 SIGNAL_TIMEOUT_MS 沒收到就回到待機畫面。
 // 每收到一個 CRC 正確的幀（不論模式），板載 LED（GPIO2）閃一下。
+//
+// 幀率測試用的編譯旗標（platformio.ini 的 perf* 環境設定，說明見 docs/PERF_PLAN.md）：
+//   PERF_SPI_HZ   SPI 時脈，預設 20 MHz。
+//   PERF_OVERLAY  1＝在螢幕最上方顯示除錯覆蓋層（fps、rx、drw、gap、spi），預設 0。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
@@ -22,6 +26,9 @@ constexpr int PIN_LED = 2;
 #ifndef PERF_SPI_HZ
 #define PERF_SPI_HZ 20000000
 #endif
+#ifndef PERF_OVERLAY
+#define PERF_OVERLAY 0
+#endif
 constexpr uint32_t LED_BLINK_MS = 20;
 
 Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
@@ -34,6 +41,61 @@ uint32_t ledOnMs = 0;
 bool standby = true;
 bool buttonDown = false;
 uint32_t buttonChangeMs = 0;
+
+#if PERF_OVERLAY
+// 除錯覆蓋層：每秒統計一次，畫在第 0～8 列（一行 6×8 字），不會碰到 bars（柱頂最高第 17 列）
+// 和 Mode B（第 20～220 列）。畫覆蓋層的時間不計入 drw，也從 gap 扣除。
+struct PerfStats {
+  uint32_t windowStartMs = 0;
+  uint32_t rx = 0;           // CRC 正確的幀數（所有模式）
+  uint32_t drawn = 0;        // screen.onFrame 畫完的次數
+  uint32_t drawSumUs = 0;    // 繪圖時間合計
+  uint32_t drawMaxUs = 0;    // 最長一次繪圖時間
+  uint32_t gapMaxUs = 0;     // 兩次繪圖完成之間的最大間隔
+  uint32_t lastDoneUs = 0;   // 上一次繪圖完成的時間；0＝剛進入繪圖狀態，不計 gap
+  uint32_t crcBase = 0;      // 本秒開始時 reader.crcErrors 的值
+};
+PerfStats perf;
+
+void perfFrameDrawn(uint32_t startUs, uint32_t endUs) {
+  uint32_t us = endUs - startUs;
+  perf.drawn++;
+  perf.drawSumUs += us;
+  if (us > perf.drawMaxUs) perf.drawMaxUs = us;
+  if (perf.lastDoneUs != 0 && endUs - perf.lastDoneUs > perf.gapMaxUs) perf.gapMaxUs = endUs - perf.lastDoneUs;
+  perf.lastDoneUs = endUs;
+}
+
+void perfDrawOverlay(uint32_t now) {
+  if (now - perf.windowStartMs < 1000) return;
+  uint32_t avgUs = perf.drawn ? perf.drawSumUs / perf.drawn : 0;
+  uint32_t crc = reader.crcErrors - perf.crcBase;
+  char line[64];
+  int n = snprintf(line, sizeof line, "fps %lu rx %lu drw %lu.%lu/%lu.%lums gap %lu spi %luM",
+                   (unsigned long)perf.drawn, (unsigned long)perf.rx, (unsigned long)(avgUs / 1000),
+                   (unsigned long)(avgUs / 100 % 10), (unsigned long)(perf.drawMaxUs / 1000),
+                   (unsigned long)(perf.drawMaxUs / 100 % 10), (unsigned long)(perf.gapMaxUs / 1000),
+                   (unsigned long)(PERF_SPI_HZ / 1000000));
+  if (crc > 0 && n > 0 && n < (int)sizeof line) snprintf(line + n, sizeof line - n, " crc %lu", (unsigned long)crc);
+  // 補空白到整行寬度（320 / 6 = 53 字），蓋掉上一次較長的文字，不需要先清除。
+  char padded[54];
+  snprintf(padded, sizeof padded, "%-53.53s", line);
+  if (!standby) {
+    uint32_t t0 = micros();
+    tft.setTextWrap(false);
+    tft.setTextSize(1);
+    tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+    tft.setCursor(0, 0);
+    tft.print(padded);
+    if (perf.lastDoneUs != 0) perf.lastDoneUs += micros() - t0;  // 覆蓋層的時間不算進 gap
+  }
+  uint32_t keepDone = perf.lastDoneUs;
+  perf = PerfStats();
+  perf.windowStartMs = now;
+  perf.lastDoneUs = keepDone;
+  perf.crcBase = reader.crcErrors;
+}
+#endif
 
 void sendModeReport() {
   uint8_t report[4];
@@ -65,6 +127,9 @@ void showSplash() {
 }
 
 void showStandby() {
+#if PERF_OVERLAY
+  perf.lastDoneUs = 0;  // 待機期間不計 gap
+#endif
   tft.fillScreen(ILI9341_BLACK);
   tft.setTextWrap(false);
   tft.setTextColor(ILI9341_WHITE);
@@ -131,6 +196,9 @@ void loop() {
   uint8_t latestMode = 0, latestLen = 0;
   while (Serial.available() > 0) {
     if (reader.feed((uint8_t)Serial.read())) {
+#if PERF_OVERLAY
+      perf.rx++;
+#endif
       latestMode = reader.mode;
       latestLen = reader.payloadLen;
       memcpy(latest, reader.payload, latestLen);
@@ -150,10 +218,19 @@ void loop() {
       screen.begin();
       standby = false;
     }
+#if PERF_OVERLAY
+    uint32_t drawStartUs = micros();
     screen.onFrame(latestMode, latest, latestLen);
+    perfFrameDrawn(drawStartUs, micros());
+#else
+    screen.onFrame(latestMode, latest, latestLen);
+#endif
     lastFrameMs = now;
   } else if (!standby && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {
     showStandby();
   }
+#if PERF_OVERLAY
+  perfDrawOverlay(now);
+#endif
   if (now - lastReportMs >= MODE_REPORT_INTERVAL_MS) sendModeReport();
 }

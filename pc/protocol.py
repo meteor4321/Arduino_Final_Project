@@ -47,6 +47,7 @@ class FrameReader:
 
     def __init__(self):
         self.buf = bytearray()
+        self.crc_errors = 0  # 長度完整但 CRC 不符而丟棄的幀數（對應韌體的 crcErrors）
 
     def feed(self, byte):
         buf = self.buf
@@ -70,6 +71,7 @@ class FrameReader:
         ok = crc8(body) == buf[-1]
         buf.clear()
         if not ok:
+            self.crc_errors += 1
             return None
         return body[0], body[1], body[3:]
 

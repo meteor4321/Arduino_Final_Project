@@ -21,6 +21,7 @@ struct FrameReader {
   size_t len = 0;
   uint8_t mode = 0, seq = 0, payloadLen = 0;
   const uint8_t *payload = nullptr;
+  uint32_t crcErrors = 0;  // 長度完整但 CRC 不符而丟棄的幀數（除錯覆蓋層使用）
 
   bool feed(uint8_t byte) {
     if (len == 0) {
@@ -40,7 +41,10 @@ struct FrameReader {
     if (len < (size_t)HEADER_SIZE || len < (size_t)HEADER_SIZE + buf[4] + 1) return false;
     size_t total = len;
     len = 0;
-    if (crc8(buf + 2, total - 3) != buf[total - 1]) return false;
+    if (crc8(buf + 2, total - 3) != buf[total - 1]) {
+      crcErrors++;
+      return false;
+    }
     mode = buf[2];
     seq = buf[3];
     payloadLen = buf[4];

@@ -70,6 +70,7 @@ def check_protocol():
         if frame:
             frames.append(frame)
     check("封包解碼與重新同步", frames == [(1, 7, payload)] * 2, str(frames[:3]))
+    check("CRC 錯誤計數", reader.crc_errors == 1, str(reader.crc_errors))
     rr = protocol.ReportReader()
     got = [m for b in bytes([1, 0xA5]) + protocol.encode_report(1) + bytes([0xA5, 0x5B, 2, 0]) if (m := rr.feed(b)) is not None]
     check("模式回報解碼", got == [1], str(got))
