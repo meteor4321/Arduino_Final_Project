@@ -5,6 +5,7 @@
     python -m pc --mode mode_b       從指定模式開始
     python -m pc --serial COM5       同時送到 ESP32；模式改由 ESP32 的實體按鈕決定
     python -m pc --serial COM5 --debug  每秒在終端機印出實際送出幀數與 write 失敗次數
+    python -m pc --serial COM5 --paced  計算與送封包改用獨立執行緒的固定節奏（方案 5，選用）
 
 沒有接 ESP32 時，在預覽視窗按空白鍵模擬實體按鈕。
 """
@@ -118,6 +119,8 @@ def parse_args(argv=None):
     parser.add_argument("--serial", metavar="COM埠", help="同時把封包送到 ESP32，例如 COM5")
     parser.add_argument("--debug", action="store_true",
                         help="每秒在終端機印出實際送出幀數與 write 失敗次數（需要 --serial）")
+    parser.add_argument("--paced", action="store_true",
+                        help="計算與送封包改在獨立執行緒以固定節奏執行，預覽降到約每秒 30 次")
     args = parser.parse_args(argv)
     if args.tone is not None and not 20 <= args.tone < 20000:
         parser.error("測試頻率需介於 20 Hz 和 20 kHz 之間")
@@ -151,7 +154,7 @@ def main(argv=None):
             app = App(np, source, link, mode_ids()[args.mode])
             app.debug = args.debug
             from .preview import run_preview
-            run_preview(app, args.scale)
+            run_preview(app, args.scale, args.paced)
     except Exception as error:  # 裝置、序列埠或視窗無法啟動時給出可讀訊息
         if sd is not None and isinstance(error, sd.PortAudioError) or isinstance(error, (RuntimeError, OSError)):
             print(f"無法啟動（{error}）", file=sys.stderr)
