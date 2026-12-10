@@ -10,7 +10,7 @@ from .modes import MODES
 def run_preview(app, scale=3):
     np = app.np
     root = tk.Tk()
-    root.title(f"TFT 預覽 — ST7789 {config.SCREEN_W}×{config.SCREEN_H} RGB565（×{scale}）")
+    root.title(f"TFT 預覽 — ILI9341 {config.SCREEN_W}×{config.SCREEN_H} RGB565（×{scale}）")
     root.configure(bg="#202020")
     root.resizable(False, False)
     width, height = config.SCREEN_W * scale, config.SCREEN_H * scale

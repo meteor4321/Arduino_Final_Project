@@ -92,7 +92,7 @@ def main():
     for name, col in zip(names, (0, 2, 3)):
         px = data[:, col]
         print(f"{name}：平均 {px.mean():.0f} 像素，p95 {np.percentile(px, 95):.0f}")
-        for mhz in (20, 40):
+        for mhz in (4, 20, 40):
             calls = data[:, 1] if col == 0 else spec.BAND_COUNT
             ms = (px * 16 / (mhz * 1e6) + calls * CALL_OVERHEAD_S) * 1000
             print(f"    {mhz} MHz：平均 {np.mean(ms):.1f} ms，p95 {np.percentile(ms, 95):.1f} ms")
