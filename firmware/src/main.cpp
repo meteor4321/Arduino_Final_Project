@@ -71,11 +71,11 @@ void perfDrawOverlay(uint32_t now) {
   uint32_t avgUs = perf.drawn ? perf.drawSumUs / perf.drawn : 0;
   uint32_t crc = reader.crcErrors - perf.crcBase;
   char line[64];
-  int n = snprintf(line, sizeof line, "fps %lu rx %lu drw %lu.%lu/%lu.%lums gap %lu spi %luM",
+  int n = snprintf(line, sizeof line, "fps %lu rx %lu drw %lu.%lu/%lu.%lums gap %lu spi %lu.%luM",
                    (unsigned long)perf.drawn, (unsigned long)perf.rx, (unsigned long)(avgUs / 1000),
                    (unsigned long)(avgUs / 100 % 10), (unsigned long)(perf.drawMaxUs / 1000),
                    (unsigned long)(perf.drawMaxUs / 100 % 10), (unsigned long)(perf.gapMaxUs / 1000),
-                   (unsigned long)(PERF_SPI_HZ / 1000000));
+                   (unsigned long)(PERF_SPI_HZ / 1000000), (unsigned long)(PERF_SPI_HZ / 100000 % 10));
   if (crc > 0 && n > 0 && n < (int)sizeof line) snprintf(line + n, sizeof line - n, " crc %lu", (unsigned long)crc);
   // 補空白到整行寬度（320 / 6 = 53 字），蓋掉上一次較長的文字，不需要先清除。
   char padded[54];
@@ -148,7 +148,7 @@ void showStandby() {
   tft.print(" baud");
   tft.setCursor(20, 215);
   tft.print("SPI ");
-  tft.print(PERF_SPI_HZ / 1000000);
+  tft.print(PERF_SPI_HZ / 1000000.0, 1);
   tft.print(" MHz");
   standby = true;
 }
