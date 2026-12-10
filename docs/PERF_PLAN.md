@@ -1,18 +1,19 @@
 # TFT 幀率改善實作計劃
 
-給接手實作的 AI 助理與 Alex 使用。目標是在**不改變畫面外觀**的前提下提高 `bars` 模式在 TFT 上的實際更新率，並提供可靠的實機量測工具，讓 Alex 能在現場逐一套用、比較每個方案。
+給接手實作的 AI 助理與 Alex 使用。目標是在**不改變畫面外觀**的前提下提高 TFT 的實際更新率（先做 `bars`，`mode_b` 排在最後），並提供可靠的實機量測工具，讓 Alex 能在現場逐一套用、比較每個方案。
 
-> **螢幕已改為 ILI9341（2026-12-10）**：原本的 ST7789 模組是硬體瑕疵，換成 ILI9341 後正常顯示。組員的 PR #1 已經把主程式換成 ILI9341，但初始化用了 `tft.begin(4000000)`（4 MHz）；本分支 `alex/integrate-ili9341-perf` 已修正為 20 MHz。
+> **螢幕已改為 ILI9341（2026-12-10）**：原本的 ST7789 模組是硬體瑕疵，換成 ILI9341 後正常顯示。組員的 PR #1 已經把主程式換成 ILI9341，但初始化用了 `tft.begin(4000000)`（4 MHz）；本分支 `alex/integrate-ili9341-perf` 的預設環境已修正為 20 MHz，並保留 4 MHz 的 PlatformIO 環境 `perf0_pr_4mhz` 當比較基準。
 
 > 本計劃動到共用檔案（`firmware/src/main.cpp`、`protocol.h`、`pc/` 主程式、`platformio.ini`、`tools/`、`docs/`），依 [DEVELOPMENT.md](DEVELOPMENT.md) 需要開 PR，並請組員確認後再合併。
 
 ## 1. 結論
 
-1. 最直接的瓶頸是 PR #1 的 SPI 時脈只有 4 MHz。模擬 bars 每幀約寫入 30,000 像素，4 MHz 下光是傳輸就要約 120 ms，也就是每秒約 8 幀，和 Alex 目測「幀率只有個位數」吻合；改回 20 MHz 約 25 ms。本分支已改回 20 MHz（方案 1）。
+1. 最直接的瓶頸是 PR #1 的 SPI 時脈只有 4 MHz。模擬 bars 每幀約寫入 30,000 像素，4 MHz 下光是傳輸就要約 120 ms，也就是每秒約 8 幀，和 Alex 目測「幀率只有個位數」吻合；改回 20 MHz 約 25 ms（方案 1）。
 2. 改回 20 MHz 後，瓶頸仍在韌體繪圖：`bars` 每一幀都會把有變化的柱子整根重畫。用合成音樂模擬時，每幀平均寫入約 30,000 像素，其中真正變色的只有約 6,000 像素；在 20 MHz 下，光是傳輸就要約 25 ms。
 3. 柱子是一根一根、一段一段畫上去的，所以每一幀畫面會由左往右逐漸「刷」過去。音樂突然變大聲時，幾乎每根柱子都要重畫，這段刷新時間會拉長到肉眼看得出來。這是目測「幀率很低」的主要原因。
-4. bars 的序列埠不是瓶頸。115200 baud 每秒能傳約 11,520 位元組，每秒 62.5 幀、每幀 54 位元組只占約 29%。組員新版 Mode B 的 payload 是 144 位元組（封包 150 位元組），每秒 62.5 幀約占 81%，已接近上限，量測時要特別看 Mode B 的 `rx` 欄位。這部分屬於組員的程式，本計劃不改它。
-5. 電腦端送封包的頻率有可能低於設定的 62.5 幀（預覽和送封包綁在同一個 Tk 迴圈裡），但目前沒有實測數據。所以只把它列成「量測後才決定要不要做」的條件式方案。
+4. bars 的序列埠不是瓶頸。115200 baud 每秒能傳約 11,520 位元組，每秒 62.5 幀、每幀 54 位元組只占約 29%。組員新版 Mode B 的 payload 是 144 位元組（封包 150 位元組），每秒 62.5 幀約占 81%，已接近上限，量測時要特別看 Mode B 的 `rx` 欄位。這部分屬於組員的程式，列在最後的 Mode B 方案（方案 7），優先級最低。
+5. Mode B 的瓶頸和 bars 不同：每幀只寫約 2,500 像素，但呼叫約 1,700 次寬 1 像素的 `fillRect`／`drawFastHLine`，時間主要花在每次呼叫的固定開銷，提高 SPI 時脈幫助很小（見方案 6）。
+6. 電腦端送封包的頻率有可能低於設定的 62.5 幀（預覽和送封包綁在同一個 Tk 迴圈裡），但目前沒有實測數據。所以只把它列成「量測後才決定要不要做」的條件式方案。
 
 ### 影片逐格觀察（2026-12-10 上傳，30 fps、約 2.8 秒）
 
@@ -24,8 +25,8 @@
 
 `alex/integrate-ili9341-perf` 以 PR #1 的 head 為基礎，保留組員的 commit，再合併 `main`：
 
-- `firmware/src/main.cpp`：以 `main` 為基礎，保留紅綠藍自檢、READY 待機畫面、板載 LED、GPIO32 背光與 `TFT_SPI_HZ = 20 MHz`，驅動換成 `Adafruit_ILI9341`，初始化是 `tft.begin(TFT_SPI_HZ)` 再 `setRotation(TFT_ROTATION)`，開機預設模式為模式 0（`bars`，PR #1 原本設成 Mode B，依 Alex 指示改回）。不採用 PR 的 4 MHz、`SPI.begin(18,19,23,CS)` 和 1.5 秒開機畫面（和待機畫面重複）。
-- `platformio.ini`：主環境改用 `adafruit/Adafruit ILI9341@^1.6.0`，並移除先前排查螢幕用的測試韌體與它的 PlatformIO 環境。`pc/preview.py` 的視窗標題也改成 ILI9341。
+- `firmware/src/main.cpp`：以 `main` 為基礎，驅動換成 `Adafruit_ILI9341`，初始化是 `tft.begin(PERF_SPI_HZ)` 再 `setRotation(TFT_ROTATION)`。`PERF_SPI_HZ` 預設 20 MHz，可由 PlatformIO 環境覆寫。開機流程是紅綠藍自檢 → 組員的「Music Visualizer／ILI9341 Ready」開機畫面 1.5 秒 → READY 待機畫面（最下面一行顯示 SPI 時脈，用來確認燒的是哪個環境）。開機預設模式為模式 0（`bars`，PR #1 原本設成 Mode B，依 Alex 指示改回）。不採用 PR 的 `SPI.begin(18,19,23,CS)`（Adafruit 函式庫會用 ESP32 預設的 VSPI 腳位，結果相同）。
+- `platformio.ini`：新增 `perf0_pr_4mhz`、`perf1_spi20` 兩個環境（方案 1）；主環境改用 `adafruit/Adafruit ILI9341@^1.6.0`，並移除先前排查螢幕用的測試韌體與它的 PlatformIO 環境。`pc/preview.py` 的視窗標題也改成 ILI9341。
 - 兩顆控制器的 SPI 寫入方式相同（0x2A／0x2B 設定範圍、0x2C 寫入 RGB565），Adafruit_ILI9341 也繼承自 `Adafruit_SPITFT`，`fillRect` 走同一段程式，所以後面的模擬數字和 parity 測試都適用。
 - 待現場確認：開機紅、綠、藍自檢的顏色正確，柱狀圖方向（低頻在左、柱子由下往上）和電腦預覽一致。
 
@@ -33,11 +34,13 @@
 
 | 編號 | 方案 | 對應原因 | 信心度與依據 | 外觀變化 |
 | --- | --- | --- | --- | --- |
-| 1 | 修正 PR #1 的 4 MHz SPI，改回 20 MHz | 4 MHz 下 bars 每幀傳輸約 120 ms（約每秒 8 幀） | 高。傳輸時間與時脈成反比，20 MHz 約 25 ms；本分支已完成，現場用 `perf0_pr_4mhz` 對 `perf1_spi20` 確認效果 | 無 |
+| 1 | 修正 PR #1 的 4 MHz SPI，改回 20 MHz | 4 MHz 下 bars 每幀傳輸約 120 ms（約每秒 8 幀） | 高。傳輸時間與時脈成反比，20 MHz 約 25 ms。以 PlatformIO 環境 `perf0_pr_4mhz`（4 MHz 基準）對 `perf1_spi20` 比較；預設環境 `nodemcu-32s` 也是 20 MHz | 無 |
 | 2 | 除錯覆蓋層與延遲量測（`--debug`） | 前提：沒有實測就無法判斷 | 必做，是量測工具，所有環境都會帶，要最先實作 | 只在除錯時顯示 |
 | 3 | bars 改成只重畫每根柱子變色的範圍（dirty span） | 重畫量是實際變化的約 5 倍 | 高。模擬顯示寫入量從約 30,000 降到約 8,800 像素（降到原本的 29%），畫面逐像素相同，可用 `tools/check.py` 驗證 | 無 |
 | 4 | SPI 時脈從 20 MHz 提高到 40 MHz（不穩定時退到 26.7 MHz） | 傳輸時間與時脈成反比 | 高（傳輸速度一定會加倍）。ILI9341 規格書寫的寫入時脈上限只有 10 MHz，但 Adafruit_ILI9341 在 ESP32 上的預設值就是 40 MHz，實務上普遍可用；是否穩定要靠現場目視確認 | 無（不穩定時會出現雜點） |
 | 5 | 條件式：把送封包移出 Tk 預覽迴圈 | 電腦端送封包頻率可能不足 | 只在方案 2 量到「ESP32 每秒收到的幀數明顯低於 60」時才做 | 無 |
+| 6 | Mode B：整幀包成一次 SPI 交易（批次繪圖） | Mode B 每幀約 1,700 次呼叫，時間花在每次呼叫的固定開銷 | 中。省下的是每次呼叫的交易開始／結束與 CS 切換，`setAddrWindow` 仍然每次都要送；實際效果要用覆蓋層的 `drw` 量。**優先級最低**，見方案 6 | 無 |
+| 7 | Mode B 條件式：序列埠頻寬 | Mode B 封包約占 115200 baud 的 81% | 只在 Mode B 的 `rx` 明顯低於電腦送出的幀數時才處理，做法由組員決定 | 視做法而定 |
 
 模擬數字（`python tools/perf_sim.py`，使用合成音樂；換算假設 SPI 沒有空檔，只能當相對比較）：
 
@@ -47,6 +50,8 @@
 | 方案 3 | 8,845 | 35.5 ms（54.7） | 7.2 ms（11.1） | 3.7 ms（5.6） |
 | 理論下限（只畫變色像素） | 6,185 | 24.9 ms | 5.1 ms | 2.6 ms |
 
+Mode B（同一段合成音樂、PR #1 的 `mode_b`）：每幀平均寫入 2,497 像素、呼叫 1,716 次（p95 1,855），真正變色只有 932 像素。每次呼叫的固定開銷沒有實測，假設 5～10 µs 時，20 MHz 每幀約 11～19 ms，40 MHz 約 10～18 ms，時脈加倍幾乎沒差。
+
 ### 評估後不採用的方案
 
 | 方案 | 不採用原因 |
@@ -54,7 +59,8 @@
 | 提高 baud rate | bars 只用了約 29%，提高也不會讓 bars 幀率變高。Mode B 約用 81%，是否需要調整由組員依 `rx` 量測結果決定 |
 | 換成 TFT_eSPI／LovyanGFX 並使用 DMA | Adafruit_GFX 只在 ESP32-S2／S3 上啟用 DMA（`Adafruit_SPITFT.h`），我們用的是第一代 ESP32；它已經是每 32 像素一批、透過硬體 FIFO 連續送出，接近線路速度。換函式庫要改寫繪圖層與 parity 測試，工程量大，收益又不確定 |
 | 殘影漸層改成固定在絕對高度 | 模擬結果和方案 3 幾乎一樣（8,801 對 8,845 像素），還會改變外觀 |
-| 用 `startWrite()` 把整幀包成一次 SPI 交易 | `fillRect` 內部也會呼叫 `startWrite`，巢狀取得 ESP32 SPI 互斥鎖有死結風險；省下的時間不到 1 ms |
+| bars 用 `startWrite()` 把整幀包成一次 SPI 交易 | bars 每幀只有幾十次呼叫，省下的時間不到 1 ms。Mode B 呼叫次數多，另列為方案 6 |
+| Mode B 合併 1 像素寬的欄、或減少 `SEGMENTS` | 會改變外觀，屬於組員的設計決定 |
 | 用 TE 腳位和面板掃描同步 | 模組沒有拉出 TE 腳位（未確認），而且需要改硬體 |
 
 ## 3. 測試流程設計
@@ -67,29 +73,31 @@
 
 ### 建議做法：同一份程式碼，用 PlatformIO 環境切換
 
-所有方案都以編譯旗標控制。`platformio.ini` 新增下列環境，每一個都在前一個的基礎上多開一項，名稱前綴數字讓 PlatformIO 側欄照測試順序排列。Alex 在 VS Code 的 PlatformIO 側欄選環境、按 Upload，就能燒入對應的組合，**不需要切 branch，電腦端程式也不用動**（每個方案的畫面都和現行逐像素相同，電腦端完全共用）。除錯覆蓋層（方案 2）在所有環境都有。
+所有方案都以編譯旗標控制。`platformio.ini` 有下列環境，每一個都在前一個的基礎上多開一項，名稱前綴數字讓 PlatformIO 側欄照測試順序排列。Alex 在 VS Code 的 PlatformIO 側欄選環境、按 Upload，就能燒入對應的組合，**不需要切 branch，電腦端程式也不用動**（每個方案的畫面都和現行逐像素相同，電腦端完全共用）。除錯覆蓋層（方案 2）在所有環境都有。
 
-| 環境 | `PERF_SPI_HZ` | `PERF_DIRTY_SPAN` | 用途 |
-| --- | --- | --- | --- |
-| `perf0_pr_4mhz` | 4000000 | 0 | PR #1 原狀，作為基準 |
-| `perf1_spi20` | 20000000 | 0 | 方案 1：修正為 20 MHz |
-| `perf2_dirty` | 20000000 | 1 | 再加方案 3：dirty span |
-| `perf3_spi40` | 40000000 | 1 | 再加方案 4：40 MHz |
-| `perf3b_spi27` | 26666666 | 1 | 40 MHz 出現雜點時的退路 |
-| `nodemcu-32s`（預設） | 由測試結果決定 | 1 | 正式版本 |
+| 環境 | `PERF_SPI_HZ` | `PERF_DIRTY_SPAN` | 用途 | 狀態 |
+| --- | --- | --- | --- | --- |
+| `perf0_pr_4mhz` | 4000000 | 0 | PR #1 原本的 4 MHz，作為基準 | 已加入 |
+| `perf1_spi20` | 20000000 | 0 | 方案 1：修正為 20 MHz | 已加入 |
+| `perf2_dirty` | 20000000 | 1 | 再加方案 3：dirty span | 尚未實作 |
+| `perf3_spi40` | 40000000 | 1 | 再加方案 4：40 MHz | 尚未實作 |
+| `perf3b_spi27` | 26666666 | 1 | 40 MHz 出現雜點時的退路 | 尚未實作 |
+| `perf4_modeb_batch` | 測試選定的值 | 1 | 再加方案 6：Mode B 批次繪圖 | 尚未實作，最後才做 |
+| `nodemcu-32s`（預設） | 20000000，測試後改成選定的值 | 測試後改成 1 | 正式版本 | 已有 |
 
-`perf*` 環境繼承 `nodemcu-32s`，只多加 `build_flags`。這些環境要等實作 `PERF_*` 旗標時才加進 `platformio.ini`，現在不先放空的環境。開發仍照規則在分支上進行，每個方案各自一個 commit，方便審查；方案 5 若要做，也是另外一個 commit。
+`perf*` 環境繼承 `nodemcu-32s`，只多加 `build_flags`。尚未實作的環境等對應方案寫好時才加進 `platformio.ini`，不先放空的環境。開發仍照規則在分支上進行，每個方案各自一個 commit，方便審查；方案 5 若要做，也是另外一個 commit。
 
 ### 現場測試步驟
 
-每一步都執行 `python -m pc --serial COMx --debug`，播放同一段音樂 30 秒，bars 和 Mode B 各看一次，拍下螢幕上方的覆蓋層數字。燒錄前記得先關掉電腦端程式（COM 埠會被占用）。
+每一步都執行 `python -m pc --serial COMx --debug`，播放同一段音樂 30 秒，在 bars 模式下拍下螢幕上方的覆蓋層數字。燒錄前記得先關掉電腦端程式（COM 埠會被占用）。
 
 1. 燒入 `perf0_pr_4mhz`，記錄基準。
 2. 燒入 `perf1_spi20`，確認改回 20 MHz 的效果。
 3. 燒入 `perf2_dirty`，確認 dirty span 的效果。
 4. 燒入 `perf3_spi40`，目視檢查畫面有沒有雜點或錯位；有的話改燒 `perf3b_spi27` 再測一次。
-5. 看覆蓋層的 `rx` 欄位：bars 明顯低於 60，代表電腦端送得不夠快，再實作方案 5。Mode B 的 `rx` 偏低時，可能是序列埠頻寬（約 81%）不夠，記錄下來交給組員判斷。
+5. 看覆蓋層的 `rx` 欄位：bars 明顯低於 60，代表電腦端送得不夠快，再實作方案 5。
 6. 把結果記到 `docs/PROGRESS.md`，並把預設環境的 `PERF_SPI_HZ` 設成選定的值。
+7. 以上都確認有效後，才開始 Mode B（方案 6、7）：先和組員確認，再燒入 `perf4_modeb_batch`，切到 Mode B 比較 `drw` 與 `rx`。
 
 ## 4. 方案 2：除錯覆蓋層與延遲量測
 
@@ -162,7 +170,7 @@ drw 4.1/9.8ms gap 31ms lat 12/19ms
 
 ## 6. 方案 4：SPI 時脈
 
-- `main.cpp` 的 `TFT_SPI_HZ` 改成 `PERF_SPI_HZ` 巨集，預設值由 `platformio.ini` 的 `build_flags` 提供。ESP32 的 SPI 時脈是 80 MHz 整數分頻，所以只選 40、26.67、20 MHz 這幾個值（`perf0_pr_4mhz` 的 4 MHz 只用來重現 PR #1 的基準）。
+- `main.cpp` 已經用 `PERF_SPI_HZ` 巨集（預設 20 MHz），由 `platformio.ini` 的 `build_flags` 覆寫。ESP32 的 SPI 時脈是 80 MHz 整數分頻，所以只選 40、26.67、20 MHz 這幾個值（`perf0_pr_4mhz` 的 4 MHz 只用來重現 PR #1 的基準）。
 - 覆蓋層的 `spi` 欄位顯示實際設定值。
 - ILI9341 的規格書把寫入時脈週期下限定為 100 ns，也就是 10 MHz；目前用的 20 MHz 本來就已經超出規格。實務上多數模組在 40 MHz 都能正常運作，Adafruit_ILI9341 在 ESP32 上的預設時脈也是 40 MHz（`Adafruit_ILI9341.cpp` 的 `SPI_DEFAULT_FREQ`）。超出規格時常見的失敗現象是色塊、錯位或雜點，所以要用目視驗收。
 - 驗收：`perf3_spi40` 連續播放 1 分鐘，畫面沒有雜點、錯位或殘留色塊。有問題就改用 `perf3b_spi27`（26.67 MHz）。
@@ -175,8 +183,29 @@ drw 4.1/9.8ms gap 31ms lat 12/19ms
 - 做法：計算與送封包改到獨立執行緒，用 `time.perf_counter()` 固定 16 ms 節奏；Tk 只負責顯示最新一幀（可以降到 30 fps）。保留 `App.tick()` 的介面，讓 `tools/check.py` 繼續可以測。
 - 驗收：`--debug` 的終端機輸出中，實際送出幀數穩定在 60 以上，覆蓋層 `rx` 跟著提高。
 
-## 8. 交付順序與分支
+## 8. 方案 6、7：Mode B（優先級最低）
 
-1. 在 `alex/integrate-ili9341-perf` 上依序 commit：方案 2（除錯覆蓋層）→ 方案 3 → `PERF_*` 旗標與 `platformio.ini` 的 `perf*` 環境（含方案 1 的 4 MHz 基準與方案 4）→ 文件更新。方案 1 已在本分支完成。每個 commit 都要通過 `python tools/check.py`。
+**只有在 Mode A（bars）完成前面所有方案並確認有效後才測。Mode B 是組員負責的程式，實作前要先和組員確認。**
+
+### 依據
+
+`python tools/perf_sim.py` 最後一段用同一段合成音樂模擬 PR #1 的 `mode_b`（建立 `ModeB` 與 `mode_b.draw`，用 `CountingCanvas` 計算每次 `fillRect` 的像素與呼叫次數，再和上一幀的畫布比對變色像素）。結果是每幀約 2,500 像素、1,700 次呼叫。音浪有 283 個寬 1 像素的區段，波形一直流動，幾乎每個區段每幀都會變；每個變動的區段要清掉 3 層舊音浪、補中心線、再畫 3 層新音浪，共 7 次呼叫。Adafruit 的 `fillRect` 每次都會開始與結束一次 SPI 交易（ESP32 上包含取得 SPI 互斥鎖與切換 CS），再送 `setAddrWindow`，所以時間主要花在呼叫次數，不在像素量。
+
+### 方案 6：整幀包成一次 SPI 交易（環境 `perf4_modeb_batch`）
+
+- 做法：在 `modes.h` 的 `Screen::onFrame` 前後呼叫 `tft.startWrite()`／`tft.endWrite()`，中間把 `tft` 包成一個轉接類別交給模式的 `draw`：`fillRect` 轉呼叫 Adafruit 的 `writeFillRect`，`drawFastHLine`／`drawFastVLine` 轉呼叫 `writeFastHLine`／`writeFastVLine`，`drawPixel` 轉呼叫 `writePixel`。這些 `write*` 方法不會再開始交易，是 Adafruit 設計給批次繪圖用的，所以不會有巢狀交易的問題。
+- 因為模式的 `draw` 本來就是樣板（`template <class GFX>`），轉接類別只在韌體端，**不需要改 `mode_b` 的檔案，也不需要在 `pc/gfx.py` 或 `parity.cpp` 新增繪圖指令**，畫面逐像素不變。改到的是共用的 `modes.h`／`main.cpp`，bars 也會一起受惠（但 bars 呼叫次數少，效果不明顯）。以 `#if PERF_BATCH` 控制，方便和前一個環境比較。
+- 預期：省下每次呼叫的交易開始／結束與 CS 切換；`setAddrWindow` 的命令位元組仍然每次都要送。實際能省多少要看覆蓋層的 `drw`。
+- 驗收：`python tools/check.py` 通過；Mode B 下 `drw` 比前一個環境明顯下降，畫面沒有錯位。
+- 之後如果還需要，可以請組員考慮只重畫變色的範圍（類似方案 3）：模擬顯示真正變色的像素每幀只有約 930 個，但這要改 `mode_b_draw.h` 與 `draw.py`，由組員決定。
+
+### 方案 7（條件式）：序列埠頻寬
+
+- Mode B 封包 150 位元組，每秒 62.5 幀約占 115200 baud 的 81%。
+- 只有覆蓋層在 Mode B 下量到 `rx` 明顯低於電腦送出的幀數時才處理。做法由組員決定：減少 `POINT_COUNT`（會改變波形的細緻度）或提高 baud（會影響兩種模式與燒錄設定，屬共用修改）。
+
+## 9. 交付順序與分支
+
+1. 在 `alex/integrate-ili9341-perf` 上依序 commit：方案 2（除錯覆蓋層）→ 方案 3 與 `perf2_dirty` → 方案 4 與 `perf3_spi40`／`perf3b_spi27` → 文件更新。方案 1 與 `perf0`／`perf1` 已完成。每個 commit 都要通過 `python tools/check.py`。Mode B 的方案 6、7 等 bars 確認有效、並和組員討論後再做。
 2. 開 PR 到 `main`，說明動到哪些共用檔案，並請組員確認。
 3. 現場測試後，依結果決定是否做方案 5，以及預設的 SPI 時脈，再開後續 PR 移除比較用的舊路徑。

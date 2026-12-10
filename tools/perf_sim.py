@@ -4,6 +4,7 @@
   - 現行繪圖每幀 fillRect 寫入的像素數與呼叫次數
   - 每根柱子「第一個變色列到最後一個變色列」的範圍合計（dirty span 繪圖的寫入量）
   - 真正變色的像素數（理論下限）
+另外模擬 mode_b（組員的多層音浪），統計每幀寫入像素、繪圖呼叫次數與真正變色的像素。
 並換算成 SPI 傳輸時間。換算假設 SPI 沒有空檔、每次 fillRect 額外 10 µs，只能當相對比較；
 實機數字以韌體的除錯覆蓋層（見 docs/PERF_PLAN.md）為準。
 
@@ -23,6 +24,8 @@ from pc.gfx import Rgb565Canvas  # noqa: E402
 from pc.modes.bars import draw as bars_draw  # noqa: E402
 from pc.modes.bars import spec  # noqa: E402
 from pc.modes.bars.compute import BarsMode  # noqa: E402
+from pc.modes.mode_b import draw as mode_b_draw  # noqa: E402
+from pc.modes.mode_b.compute import ModeB  # noqa: E402
 
 RATE = 48000
 FPS = 62.5
@@ -57,6 +60,38 @@ class CountingCanvas(Rgb565Canvas):
         self.px += w * h
         self.calls += 1
         super().fillRect(x, y, w, h, color)
+
+
+def mode_b_report(samples):
+    """模擬 mode_b：寬 1 像素的呼叫很多，時間主要花在每次呼叫的固定開銷。"""
+    canvas = CountingCanvas(np)
+    view = mode_b_draw.View()
+    mode_b_draw.begin(canvas, view)
+    mode = ModeB(np, RATE, 1)
+    window = AudioWindow(np, RATE, 1)
+    hop = config.HOP_SIZE
+    pos, now, dt = 0, 0.0, 1 / FPS
+    prev = canvas.pixels.copy()
+    rows = []
+    while pos + hop < len(samples):
+        now += dt
+        while pos + hop <= now * RATE and pos + hop < len(samples):
+            window.push(samples[pos:pos + hop, None])
+            pos += hop
+        mode.update(window, "new", dt)
+        canvas.px = canvas.calls = 0
+        mode_b_draw.draw(canvas, view, mode.payload())
+        diff = canvas.pixels != prev
+        prev = canvas.pixels.copy()
+        rows.append((canvas.px, canvas.calls, int(diff.sum())))
+    data = np.array(rows[60:])
+    px, calls, changed = data[:, 0], data[:, 1], data[:, 2]
+    print(f"mode_b：平均寫入 {px.mean():.0f} 像素、呼叫 {calls.mean():.0f} 次（p95 {np.percentile(calls, 95):.0f}），"
+          f"真正變色 {changed.mean():.0f} 像素")
+    for overhead_us in (5, 10):
+        for mhz in (20, 40):
+            ms = (px * 16 / (mhz * 1e6) + calls * overhead_us * 1e-6) * 1000
+            print(f"    每次呼叫 {overhead_us} µs、{mhz} MHz：平均 {np.mean(ms):.1f} ms，p95 {np.percentile(ms, 95):.1f} ms")
 
 
 def main():
@@ -96,6 +131,7 @@ def main():
             calls = data[:, 1] if col == 0 else spec.BAND_COUNT
             ms = (px * 16 / (mhz * 1e6) + calls * CALL_OVERHEAD_S) * 1000
             print(f"    {mhz} MHz：平均 {np.mean(ms):.1f} ms，p95 {np.percentile(ms, 95):.1f} ms")
+    mode_b_report(samples)
 
 
 if __name__ == "__main__":
