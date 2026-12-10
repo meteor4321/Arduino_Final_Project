@@ -20,7 +20,7 @@ constexpr uint32_t TFT_SPI_HZ = 20000000;  // 杜邦線接線時 40 MHz 容易�
 constexpr uint32_t LED_BLINK_MS = 20;
 
 Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
-Screen<Adafruit_ILI9341> screen(tft, 1);  // 開機預設 Mode B（組員設定）
+Screen<Adafruit_ILI9341> screen(tft, 0);  // 開機預設模式 0（bars）
 FrameReader reader;
 
 uint32_t lastFrameMs = 0;

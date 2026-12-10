@@ -24,7 +24,7 @@
 
 `alex/integrate-ili9341-perf` 以 PR #1 的 head 為基礎，保留組員的 commit，再合併 `main`：
 
-- `firmware/src/main.cpp`：以 `main` 為基礎，保留紅綠藍自檢、READY 待機畫面、板載 LED、GPIO32 背光與 `TFT_SPI_HZ = 20 MHz`，驅動換成 `Adafruit_ILI9341`，初始化是 `tft.begin(TFT_SPI_HZ)` 再 `setRotation(TFT_ROTATION)`，開機預設模式維持組員設定的 Mode B。不採用 PR 的 4 MHz、`SPI.begin(18,19,23,CS)` 和 1.5 秒開機畫面（和待機畫面重複）。
+- `firmware/src/main.cpp`：以 `main` 為基礎，保留紅綠藍自檢、READY 待機畫面、板載 LED、GPIO32 背光與 `TFT_SPI_HZ = 20 MHz`，驅動換成 `Adafruit_ILI9341`，初始化是 `tft.begin(TFT_SPI_HZ)` 再 `setRotation(TFT_ROTATION)`，開機預設模式為模式 0（`bars`，PR #1 原本設成 Mode B，依 Alex 指示改回）。不採用 PR 的 4 MHz、`SPI.begin(18,19,23,CS)` 和 1.5 秒開機畫面（和待機畫面重複）。
 - `platformio.ini`：主環境改用 `adafruit/Adafruit ILI9341@^1.6.0`，並移除先前排查螢幕用的測試韌體與它的 PlatformIO 環境。`pc/preview.py` 的視窗標題也改成 ILI9341。
 - 兩顆控制器的 SPI 寫入方式相同（0x2A／0x2B 設定範圍、0x2C 寫入 RGB565），Adafruit_ILI9341 也繼承自 `Adafruit_SPITFT`，`fillRect` 走同一段程式，所以後面的模擬數字和 parity 測試都適用。
 - 待現場確認：開機紅、綠、藍自檢的顏色正確，柱狀圖方向（低頻在左、柱子由下往上）和電腦預覽一致。
