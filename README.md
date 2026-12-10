@@ -1,6 +1,6 @@
 # 音樂頻譜專案
 
-音樂在 Windows 電腦播放。AudioShare 將電腦的聲音送到 POCO F7 Ultra，由手機內建喇叭外放。Python 就地擷取同一份音訊並計算畫面資料，再經 USB 序列埠送到 ESP32 NodeMCU-32S，由 ESP32 在 ST7789 TFT 上畫出來。畫面有兩種模式，用接在 ESP32 的實體按鈕即時切換：柱狀頻譜（`bars`，Alex 負責）和模式 B（`mode_b`，暫定名稱，組員負責）。
+音樂在 Windows 電腦播放。AudioShare 將電腦的聲音送到 POCO F7 Ultra，由手機內建喇叭外放。Python 就地擷取同一份音訊並計算畫面資料，再經 USB 序列埠送到 ESP32 NodeMCU-32S，由 ESP32 在 ILI9341 TFT 上畫出來。畫面有兩種模式，用接在 ESP32 的實體按鈕即時切換：柱狀頻譜（`bars`，Alex 負責）和模式 B（`mode_b`，暫定名稱，組員負責）。
 
 **要開始開發，先讀 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**。裡面有目錄分工、分支與 PR 規則、改參數後要做的事，以及新增或改名模式的步驟。使用 AI 程式助理時，它會讀 [AGENTS.md](AGENTS.md)。
 
@@ -15,7 +15,7 @@ flowchart TD
     In -->|"PCM 音訊"| Python["Python：目前模式的計算"]
     Python -->|"USB 序列埠：模式 + 資料"| ESP32["ESP32 NodeMCU-32S"]
     ESP32 -->|"按鈕切換後回報模式"| Python
-    ESP32 -->|"SPI"| TFT["TFT（ST7789，320×240 橫向）"]
+    ESP32 -->|"SPI"| TFT["TFT（ILI9341，320×240 橫向）"]
 ```
 
 所有計算都在電腦上完成，ESP32 只負責收封包、畫圖、讀按鈕。按下按鈕時，ESP32 立刻換成下一個模式的畫面，並回報電腦，電腦就改算新模式的資料。封包格式見 [docs/PROTOCOL.md](docs/PROTOCOL.md)。
@@ -120,4 +120,4 @@ Arduino_Final_Project/
 
 - [AudioShare 官方說明](https://github.com/ysbing/AudioShare/blob/main/docs/README.zh-CN.md) · [ADB 與 USB 偵錯](https://developer.android.com/tools/adb)
 - [VB-Audio VB-CABLE](https://vb-audio.com/Cable/) · [Windows 應用程式音訊輸出設定](https://support.microsoft.com/en-us/windows/hardware/audio/fix-app-audio-not-working-while-system-sounds-work-in-windows) · [python-sounddevice 使用文件](https://python-sounddevice.readthedocs.io/)
-- [Ai-Thinker NodeMCU-32S 規格書](https://robu-prod-media.s3.ap-south-1.amazonaws.com/uploads/2019/12/Ai-Thinker-NodeMCU-32S-ESP32-Development-Board.pdf) · [Adafruit ST7735／ST7789 測試範例](https://github.com/adafruit/Adafruit-ST7735-Library/blob/master/examples/graphicstest/graphicstest.ino)
+- [Ai-Thinker NodeMCU-32S 規格書](https://robu-prod-media.s3.ap-south-1.amazonaws.com/uploads/2019/12/Ai-Thinker-NodeMCU-32S-ESP32-Development-Board.pdf) · [Adafruit ILI9341 函式庫](https://github.com/adafruit/Adafruit_ILI9341)

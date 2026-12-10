@@ -18,7 +18,7 @@ SERIAL_BAUD = 115200
 SIGNAL_TIMEOUT_MS = 500  # ESP32 超過這段時間沒收到目前模式的封包，就重畫空白畫面。
 MODE_REPORT_INTERVAL_MS = 1000  # ESP32 定期回報目前模式的間隔，讓晚啟動的電腦程式也能同步。
 
-# ── TFT（ST7789 2.4 吋 240×320，setRotation(1) 橫向 → 320×240）──
+# ── TFT（ILI9341 240×320，setRotation(1) 橫向 → 320×240）──
 SCREEN_ROTATION = 1
 SCREEN_W = 320
 SCREEN_H = 240
