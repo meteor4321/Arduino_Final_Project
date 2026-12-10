@@ -5,6 +5,10 @@
 
 from . import spec
 
+# 對應韌體的 PERF_DIRTY_SPAN：True＝只重畫每根柱子顏色有變的範圍（方案 3，預設），
+# False＝舊路徑，整根重畫。兩條路徑畫出的畫面逐像素相同；tools/perf_sim.py 用它比較寫入量。
+DIRTY_SPAN = True
+
 
 class View:
     """記住每根柱子上次畫的狀態，只重畫有變化的柱子（對應韌體的 bars::View）。"""
@@ -67,6 +71,65 @@ def drawColumn(gfx, i, barH, trailH, color, prevTrailH):
         gfx.fillRect(x, barTop, w, barH, color)
 
 
+def trailStep(trailTop, trailH, y):
+    """回傳第 y 列落在殘影的第幾段，分段方式和 drawColumn 相同。呼叫時 trailTop ≤ y < BASELINE_Y。"""
+    k = (y - trailTop) * spec.TRAIL_STEPS // trailH
+    while k > 0 and trailTop + trailH * k // spec.TRAIL_STEPS > y:
+        k -= 1
+    while trailTop + trailH * (k + 1) // spec.TRAIL_STEPS <= y:
+        k += 1
+    return k
+
+
+def columnColorAt(i, y, barH, trailH, color):
+    """第 i 根柱子在第 y 列的顏色（依 drawColumn 的規則），y 介於圖表頂端與 BASELINE_Y 之間。"""
+    trailTop = spec.BASELINE_Y - trailH
+    barTop = spec.BASELINE_Y - barH
+    if y < trailTop:
+        return spec.BG_565
+    if y >= barTop:
+        return color
+    return spec.TRAIL_565[i][trailStep(trailTop, trailH, y)]
+
+
+def fillSpan(gfx, x, ys, ye, y0, y1, color):
+    """畫 [ys, ye) 與 [y0, y1] 的交集。"""
+    if ys < y0:
+        ys = y0
+    if ye > y1 + 1:
+        ye = y1 + 1
+    if ye > ys:
+        gfx.fillRect(x, ys, spec.BAR_W, ye - ys, color)
+
+
+def drawColumnSpan(gfx, i, barH, trailH, color, prevBarH, prevTrailH, prevColor):
+    """只重畫新舊顏色不同的列：從上往下找第一個不同的列 y0、從下往上找最後一個 y1，
+    再用 drawColumn 相同的分段方式畫，每段都截到 [y0, y1]。"""
+    top = spec.BASELINE_Y - spec.MAX_BAR_H
+    y0 = top
+    while y0 < spec.BASELINE_Y and (columnColorAt(i, y0, barH, trailH, color)
+                                    == columnColorAt(i, y0, prevBarH, prevTrailH, prevColor)):
+        y0 += 1
+    if y0 == spec.BASELINE_Y:
+        return
+    y1 = spec.BASELINE_Y - 1
+    while (columnColorAt(i, y1, barH, trailH, color)
+           == columnColorAt(i, y1, prevBarH, prevTrailH, prevColor)):
+        y1 -= 1
+    x = spec.bar_x(i)
+    trailTop = spec.BASELINE_Y - trailH
+    barTop = spec.BASELINE_Y - barH
+    fillSpan(gfx, x, top, trailTop, y0, y1, spec.BG_565)
+    for k in range(spec.TRAIL_STEPS):
+        ys = trailTop + trailH * k // spec.TRAIL_STEPS
+        ye = trailTop + trailH * (k + 1) // spec.TRAIL_STEPS
+        if ye > barTop:
+            ye = barTop
+        fillSpan(gfx, x, ys, ye, y0, y1, spec.TRAIL_565[i][k])
+    if barH > 0:
+        fillSpan(gfx, x, barTop, spec.BASELINE_Y, y0, y1, color)
+
+
 def draw(gfx, view, payload):
     bars, trails, highlights = spec.decode_payload(payload)
     for i in range(spec.BAND_COUNT):
@@ -77,7 +140,10 @@ def draw(gfx, view, payload):
         color = spec.blend565(spec.BAR_565[i], spec.PEAK_565, highlights[i])
         if barH == view.prevBarH[i] and trailH == view.prevTrailH[i] and color == view.prevColor[i]:
             continue
-        drawColumn(gfx, i, barH, trailH, color, view.prevTrailH[i])
+        if DIRTY_SPAN:
+            drawColumnSpan(gfx, i, barH, trailH, color, view.prevBarH[i], view.prevTrailH[i], view.prevColor[i])
+        else:
+            drawColumn(gfx, i, barH, trailH, color, view.prevTrailH[i])
         view.prevBarH[i] = barH
         view.prevTrailH[i] = trailH
         view.prevColor[i] = color

@@ -4,6 +4,7 @@
 2. 封包編碼、解碼與重新同步
 3. 每個模式都能計算、編碼並畫出 payload，長度符合登錄的 PAYLOAD_SIZE
 4. 若電腦上有 g++：編譯 firmware/host_test/parity.cpp，與 Python 預覽逐像素比對
+   （bars 的 dirty span 新路徑與 PERF_DIRTY_SPAN=0 舊路徑各編一次）
    （含模式切換、雜訊位元組、CRC 錯誤與非目前模式的幀）
 """
 
@@ -126,25 +127,29 @@ def check_parity(stream, switches, shots):
     if compiler is None:
         print("略過  韌體逐像素比對（找不到 g++／clang++）")
         return
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        exe = tmp / "parity.exe"
-        build = subprocess.run([compiler, "-std=c++17", "-O2", "-I", str(ROOT / "firmware" / "src"),
-                                str(ROOT / "firmware" / "host_test" / "parity.cpp"), "-o", str(exe)],
-                               capture_output=True, text=True)
-        if build.returncode:
-            check("韌體 host 測試編譯", False, build.stderr[-2000:])
-            return
-        (tmp / "stream.bin").write_bytes(stream)
-        (tmp / "switch.txt").write_text("".join(f"{o} {m}\n" for o, m in switches))
-        subprocess.run([str(exe), str(tmp / "stream.bin"), str(tmp / "switch.txt"), str(tmp / "out.bin")], check=True)
-        got = np.fromfile(tmp / "out.bin", dtype=np.uint16).reshape(-1, config.SCREEN_H, config.SCREEN_W)
-    same = len(got) == len(shots) and all(np.array_equal(a, b) for a, b in zip(shots, got))
-    detail = f"Python {len(shots)} 張、韌體 {len(got)} 張"
-    if len(got) == len(shots) and not same:
-        first = next(i for i, (a, b) in enumerate(zip(shots, got)) if not np.array_equal(a, b))
-        detail += f"，第 {first} 張開始不同"
-    check("韌體與 Python 預覽逐像素一致", same, detail)
+    # 韌體預設路徑之外，再用舊的整根重畫路徑（PERF_DIRTY_SPAN=0）編一次，兩者都要和 Python 預覽一致。
+    for name, flags in (("韌體與 Python 預覽逐像素一致", []),
+                        ("韌體舊繪圖路徑（PERF_DIRTY_SPAN=0）與 Python 預覽逐像素一致", ["-DPERF_DIRTY_SPAN=0"])):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            exe = tmp / "parity.exe"
+            build = subprocess.run([compiler, "-std=c++17", "-O2", *flags, "-I", str(ROOT / "firmware" / "src"),
+                                    str(ROOT / "firmware" / "host_test" / "parity.cpp"), "-o", str(exe)],
+                                   capture_output=True, text=True)
+            if build.returncode:
+                check("韌體 host 測試編譯", False, build.stderr[-2000:])
+                return
+            (tmp / "stream.bin").write_bytes(stream)
+            (tmp / "switch.txt").write_text("".join(f"{o} {m}\n" for o, m in switches))
+            subprocess.run([str(exe), str(tmp / "stream.bin"), str(tmp / "switch.txt"), str(tmp / "out.bin")],
+                           check=True)
+            got = np.fromfile(tmp / "out.bin", dtype=np.uint16).reshape(-1, config.SCREEN_H, config.SCREEN_W)
+        same = len(got) == len(shots) and all(np.array_equal(a, b) for a, b in zip(shots, got))
+        detail = f"Python {len(shots)} 張、韌體 {len(got)} 張"
+        if len(got) == len(shots) and not same:
+            first = next(i for i, (a, b) in enumerate(zip(shots, got)) if not np.array_equal(a, b))
+            detail += f"，第 {first} 張開始不同"
+        check(name, same, detail)
 
 
 def main():
