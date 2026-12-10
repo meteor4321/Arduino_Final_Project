@@ -63,6 +63,17 @@ python tools/check.py             # 開發檢查，push 前必跑
 2. PlatformIO 會自動下載 ESP32 平台與 Adafruit 函式庫，第一次需要幾分鐘；下載完成前 `#include` 會顯示紅字。
 3. 按狀態列的 ✓（Build）編譯、→（Upload）燒錄。上傳前先關掉 `python -m pc --serial` 與序列埠監看視窗，避免 COM 埠被占用。
 
+#### 幀率測試環境
+
+`platformio.ini` 除了預設的 `nodemcu-32s`，還有依測試順序編號的 `perf0_pr_4mhz`、`perf1_spi20`、`perf2_dirty`、`perf3_spi40`、`perf3b_spi27`、`perf4_modeb_batch`，每個都在前一個的基礎上多開一項優化。在 VS Code 左側點 PlatformIO 圖示，展開要測的環境，點 Upload 即可燒入。這些環境會在螢幕最上方顯示一行除錯覆蓋層（`fps`、`rx`、`drw`、`gap`、`spi`），待機畫面最下面也會顯示 SPI 時脈。測試時電腦端可加兩個參數：
+
+```powershell
+python -m pc --serial COM5 --debug           # 每秒在終端機印出實際送出幀數與 write 失敗次數
+python -m pc --serial COM5 --debug --paced   # 計算與送封包改用獨立執行緒的固定節奏
+```
+
+各環境的內容、欄位意義與測試步驟見 [docs/PERF_PLAN.md](docs/PERF_PLAN.md)。
+
 韌體尚未在實機上驗證，第一次燒錄先確認畫面方向、色序與是否需要反相。
 
 ## 開發與驗收
@@ -92,6 +103,7 @@ Arduino_Final_Project/
 │   │   ├── main.cpp            TFT 初始化、封包接收、按鈕、模式回報
 │   │   ├── protocol.h          封包解析
 │   │   ├── gfx_util.h          色彩工具
+│   │   ├── batch_gfx.h         Mode B 批次繪圖轉接層（幀率測試方案 6）
 │   │   ├── modes/
 │   │   │   ├── modes.h         模式分派
 │   │   │   ├── bars/           柱狀頻譜的韌體繪圖（Alex）
@@ -100,12 +112,14 @@ Arduino_Final_Project/
 │   └── host_test/parity.cpp    在電腦上執行韌體繪圖，和 Python 逐像素比對
 ├── tools/
 │   ├── check.py                開發檢查（push 前必跑）
+│   ├── perf_sim.py             估算每幀寫入像素與繪圖時間（幀率計劃用）
 │   └── test_vb_cable.py        VB-CABLE 擷取診斷
 ├── docs/
 │   ├── DEVELOPMENT.md          開發規則、分工、環境設定
 │   ├── PROTOCOL.md             序列埠封包格式
 │   ├── PARAMETERS.md           參數說明
 │   ├── TFT_WIRING.md           TFT 與按鈕接線
+│   ├── PERF_PLAN.md            TFT 幀率改善計劃與測試步驟
 │   └── PROGRESS.md             進度與驗收條件
 ├── assets/                     架構圖
 ├── AGENTS.md、CLAUDE.md         給 AI 程式助理的規則
