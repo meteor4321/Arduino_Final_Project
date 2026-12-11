@@ -21,6 +21,18 @@ class ModeB:
         # 平滑後的頻段能量
         self.levels = np.zeros(cfg.LAYERS)
 
+        # 自動增益：各頻段最近的最大、最小音量（dB）
+        self.db_high = None
+        self.db_low = None
+
+        # 節拍偵測：低頻近期平均（dB）、距離上次節拍的時間、節拍效果強度
+        self.bass_average = None
+        self.since_beat = 0.0
+        self.beat = 0.0
+
+        # 距離上一次分析音訊經過的時間
+        self.since_analysis = 0.0
+
         # 動畫相位
         self.phase = 0.0
 
@@ -46,8 +58,14 @@ class ModeB:
         np = self.np
         dt = max(0.0, min(float(dt), 0.1))
 
+        self.since_analysis += dt
+        self.since_beat += dt
+
         # 1. 分析最新音訊
         if event == "new":
+
+            analysis_dt = min(self.since_analysis, 0.1)
+            self.since_analysis = 0.0
 
             samples = np.asarray(
                 window.samples,
@@ -82,7 +100,9 @@ class ModeB:
                 # 頻譜能量正規化
                 norm = n * np.sum(hann ** 2)
 
-                # 2. 計算低、中、高頻能量
+                # 2. 計算低、中、高頻能量（dB）
+                db = np.full(cfg.LAYERS, -120.0)
+
                 for k, (low, high) in enumerate(
                     cfg.BANDS_HZ
                 ):
@@ -102,17 +122,12 @@ class ModeB:
                             )
                         )
 
-                        # 非線性增益
-                        self.target[k] = np.clip(
-                            1.0 - np.exp(
-                                -energy * cfg.GAIN * 3.0
-                            ),
-                            0.0,
-                            1.0
+                        db[k] = 20.0 * math.log10(
+                            max(energy, 1e-6)
                         )
 
-                    else:
-                        self.target[k] = 0.0
+                self.auto_gain(db, analysis_dt)
+                self.detect_beat(db[0], analysis_dt)
 
             else:
                 self.target.fill(0.0)
@@ -120,6 +135,11 @@ class ModeB:
         elif event == "silent":
 
             self.target.fill(0.0)
+
+        # 節拍效果逐漸回落
+        self.beat *= math.exp(
+            -dt / cfg.BEAT_DECAY_SECONDS
+        )
 
         # 3. Attack / Release 平滑
         for k in range(cfg.LAYERS):
@@ -146,6 +166,7 @@ class ModeB:
                 + 0.3 * mid
                 + 0.2 * treble
             )
+            + cfg.BEAT_SPEED_GAIN * self.beat
         )
 
         self.phase = (
@@ -160,6 +181,9 @@ class ModeB:
             amplitude = (
                 cfg.BASE_AMPLITUDE
                 + cfg.MAX_AMPLITUDE * level
+            ) * (
+                1.0
+                + cfg.BEAT_AMPLITUDE_GAIN * self.beat
             )
 
             frequency = (
@@ -193,6 +217,72 @@ class ModeB:
                 1.0
             )
 
+    def auto_gain(self, db, dt):
+
+        np = self.np
+
+        if self.db_high is None:
+            self.db_high = db.copy()
+            self.db_low = db.copy()
+
+        step = cfg.AGC_ADAPT_DB_PER_S * dt
+
+        for k in range(cfg.LAYERS):
+
+            # 無聲時不更新範圍，避免把雜訊放大成滿格
+            if db[k] < cfg.SILENCE_DB:
+                self.target[k] = 0.0
+                continue
+
+            # 最大音量立即跟上，之後慢慢下降；最小音量反之
+            self.db_high[k] = max(
+                db[k],
+                self.db_high[k] - step
+            )
+
+            self.db_low[k] = min(
+                db[k],
+                self.db_low[k] + step
+            )
+
+            span = max(
+                self.db_high[k] - self.db_low[k],
+                cfg.AGC_MIN_SPAN_DB
+            )
+
+            self.target[k] = np.clip(
+                (db[k] - (self.db_high[k] - span))
+                / span,
+                0.0,
+                1.0
+            )
+
+    def detect_beat(self, bass_db, dt):
+
+        if bass_db < cfg.SILENCE_DB:
+            return
+
+        if self.bass_average is None:
+            self.bass_average = bass_db
+            return
+
+        if (
+            bass_db - self.bass_average
+            > cfg.BEAT_RISE_DB
+            and self.since_beat
+            > cfg.BEAT_COOLDOWN_SECONDS
+        ):
+            self.beat = 1.0
+            self.since_beat = 0.0
+
+        alpha = 1.0 - math.exp(
+            -dt / cfg.BEAT_AVERAGE_SECONDS
+        )
+
+        self.bass_average += alpha * (
+            bass_db - self.bass_average
+        )
+
     def payload(self):
 
         return spec.encode_payload(
@@ -206,5 +296,6 @@ class ModeB:
         return (
             f"BASS {bass:.2f} | "
             f"MID {mid:.2f} | "
-            f"HIGH {treble:.2f}"
+            f"HIGH {treble:.2f} | "
+            f"BEAT {'●' if self.beat > 0.5 else '○'}"
         )
