@@ -2,10 +2,8 @@
 // GPIO33 的按鈕循環切換模式，並回報電腦。腳位與常數在 generated/common_spec.h。
 //
 // 開機流程（只在實機上有，電腦預覽不模擬）：
-//   1. 自檢：全螢幕依序填紅、綠、藍各 0.5 秒，確認螢幕與接線正常。
-//   2. 開機畫面：顯示 Music Visualizer／ILI9341 Ready 1.5 秒（組員 PR #1 的設計）。
-//   3. 待機畫面：顯示 READY、waiting for PC 與目前模式，直到收到目前模式的第一幀。
-//   4. 收到資料後清畫面、開始繪製；超過 SIGNAL_TIMEOUT_MS 沒收到就回到待機畫面。
+//   1. 待機畫面：黑底置中顯示 Music Visualizer，亮度慢速呼吸，直到收到目前模式的第一幀。
+//   2. 收到資料後清畫面、開始繪製；超過 SIGNAL_TIMEOUT_MS 沒收到就回到待機畫面。
 // 每收到一個 CRC 正確的幀（不論模式），板載 LED（GPIO2）閃一下。
 //
 // 幀率測試用的編譯旗標（platformio.ini 的 perf* 環境設定，說明見 docs/PERF_PLAN.md）：
@@ -149,54 +147,63 @@ void sendModeReport() {
   lastReportMs = millis();
 }
 
-void selfTest() {
-  const uint16_t colors[] = {ILI9341_RED, ILI9341_GREEN, ILI9341_BLUE};
-  for (uint16_t color : colors) {
-    tft.fillScreen(color);
-    delay(500);
-  }
-}
+// 待機畫面：只有置中的 Music Visualizer（字級 3），亮度以 BREATH_PERIOD_MS 為週期慢速呼吸。
+// 標題先畫進 1 位元遮罩，之後每次換亮度把整塊 288×24 一次寫出（40 MHz 約 3 ms），
+// 只在序列埠沒有待讀資料時更新，收到資料會直接進入繪圖，不會被呼吸效果拖慢。
+constexpr char STANDBY_TITLE[] = "Music Visualizer";
+constexpr int16_t TITLE_SIZE = 3;
+constexpr int16_t TITLE_W = (sizeof STANDBY_TITLE - 1) * 6 * TITLE_SIZE;  // 每字 6×8，最後一欄是字距
+constexpr int16_t TITLE_H = 8 * TITLE_SIZE;
+constexpr uint32_t BREATH_PERIOD_MS = 4000;  // 亮→暗→亮一次的時間
+constexpr uint32_t BREATH_STEP_MS = 30;      // 最快每 30 ms 更新一次亮度
+constexpr uint8_t BREATH_MIN = 24;           // 最暗時的亮度（0～255）
+GFXcanvas1 titleMask(TITLE_W, TITLE_H);
+bool titleMaskReady = false;
+uint32_t breathStartMs = 0;
+uint32_t breathLastMs = 0;
+uint16_t titleColorShown = 0;
 
-// 組員 PR #1 的開機畫面，文字、顏色、位置與停留時間照原樣。
-void showSplash() {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(3);
-  tft.setCursor(25, 60);
-  tft.println("Music Visualizer");
-  tft.setTextColor(ILI9341_CYAN);
-  tft.setTextSize(2);
-  tft.setCursor(25, 110);
-  tft.println("ILI9341 Ready");
-  delay(1500);
+void drawStandbyTitle(uint16_t color) {
+  if (!titleMaskReady) {
+    titleMask.fillScreen(0);
+    titleMask.setTextWrap(false);
+    titleMask.setTextSize(TITLE_SIZE);
+    titleMask.setTextColor(1);
+    titleMask.setCursor(0, 0);
+    titleMask.print(STANDBY_TITLE);
+    titleMaskReady = true;
+  }
+  static uint16_t line[TITLE_W];
+  int16_t x = (tft.width() - TITLE_W) / 2;
+  int16_t y = (tft.height() - TITLE_H) / 2;
+  tft.startWrite();
+  tft.setAddrWindow(x, y, TITLE_W, TITLE_H);
+  for (int16_t row = 0; row < TITLE_H; row++) {
+    for (int16_t col = 0; col < TITLE_W; col++) line[col] = titleMask.getPixel(col, row) ? color : ILI9341_BLACK;
+    tft.writePixels(line, TITLE_W);
+  }
+  tft.endWrite();
+  titleColorShown = color;
 }
 
 void showStandby() {
   perf.lastDoneUs = 0;  // 待機期間不計 gap
   overlayShown = false;  // 待機畫面會整片重畫，覆蓋層一併清掉
   tft.fillScreen(ILI9341_BLACK);
-  tft.setTextWrap(false);
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(4);
-  tft.setCursor(20, 40);
-  tft.print("READY");
-  tft.setTextSize(2);
-  tft.setCursor(20, 100);
-  tft.print("waiting for PC");
-  tft.setCursor(20, 140);
-  tft.print("mode: ");
-  tft.print(screen.mode);
-  tft.setTextColor(0x8410);
-  tft.setCursor(20, 190);
-  tft.print(SERIAL_BAUD);
-  tft.print(" baud");
-  tft.setCursor(20, 215);
-  tft.print("SPI ");
-  tft.print(PERF_SPI_HZ / 1000000.0, 1);
-  tft.print(" MHz  ");
-  tft.print(PERF_PANEL_HZ);
-  tft.print(" Hz");
+  breathStartMs = breathLastMs = millis();
+  drawStandbyTitle(ILI9341_WHITE);  // 從最亮開始
   standby = true;
+}
+
+// 待機時每次 loop 呼叫：依時間算出亮度（餘弦曲線再平方，暗處停留較久、看起來較平順），顏色有變才重畫。
+void standbyBreathe(uint32_t now) {
+  if (now - breathLastMs < BREATH_STEP_MS) return;
+  breathLastMs = now;
+  float phase = (float)((now - breathStartMs) % BREATH_PERIOD_MS) / BREATH_PERIOD_MS;
+  float k = 0.5f + 0.5f * cosf(2.0f * PI * phase);
+  uint8_t level = BREATH_MIN + (uint8_t)((255 - BREATH_MIN) * k * k + 0.5f);
+  uint16_t color = tft.color565(level, level, level);
+  if (color != titleColorShown) drawStandbyTitle(color);
 }
 
 // 按下（拉低）並穩定 BUTTON_DEBOUNCE_MS 後切到下一個模式。
@@ -230,8 +237,6 @@ void setup() {
     tft.sendCommand(ILI9341_FRMCTR1, frmctr1, sizeof frmctr1);
   }
   tft.setRotation(TFT_ROTATION);
-  selfTest();
-  showSplash();
   showStandby();
   sendModeReport();
 }
@@ -278,6 +283,7 @@ void loop() {
   } else if (!standby && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {
     showStandby();
   }
+  if (standby && Serial.available() == 0) standbyBreathe(now);
   perfDrawOverlay(now);
   if (now - lastReportMs >= MODE_REPORT_INTERVAL_MS) sendModeReport();
 }
