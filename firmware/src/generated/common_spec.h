@@ -20,6 +20,9 @@ constexpr uint32_t MODE_REPORT_INTERVAL_MS = 1000;
 constexpr uint8_t SYNC0 = 0xA5;
 constexpr uint8_t SYNC_FRAME = 0x5A;
 constexpr uint8_t SYNC_REPORT = 0x5B;
+constexpr uint8_t SYNC_DEBUG = 0x5C;
+constexpr int DEBUG_SIZE = 4;
+constexpr uint8_t DEBUG_OVERLAY = 0x01;
 constexpr int HEADER_SIZE = 5;
 constexpr int MAX_PAYLOAD = 200;
 

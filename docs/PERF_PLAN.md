@@ -133,8 +133,9 @@ Mode B（同一段合成音樂、PR #1 的 `mode_b`）：每幀平均寫入 2,49
 
 ### 使用方式
 
-- 韌體：以編譯旗標 `PERF_OVERLAY` 控制。所有 `perf*` 環境的 `build_flags` 加 `-D PERF_OVERLAY=1`，燒 `perf*` 環境就會顯示；預設環境 `nodemcu-32s` 不開，正式版本不受影響。不需要新增封包格式，也不需要電腦端參數。
-- 電腦端（選用）：`python -m pc --serial COMx --debug`，每秒在終端機印一行實際送出幀數與 `write` 失敗次數，例如 `[debug] 送出  62.5 幀/秒　write 失敗 0`。`--debug` 需要搭配 `--serial`；不加時行為和原本完全相同。
+- 任何環境（包括預設的 `nodemcu-32s`）：執行 `python -m pc --serial COMx --debug`，電腦每秒送一個除錯控制封包（`A5 5C`，格式見 [PROTOCOL.md](PROTOCOL.md)），ESP32 收到就顯示覆蓋層；關掉 `--debug` 後超過 3 秒沒收到，覆蓋層自動關閉並重畫畫面。
+- `perf*` 環境：`build_flags` 有 `-D PERF_OVERLAY=1`，開機就顯示，不需要 `--debug`。
+- 電腦端的 `--debug` 也會每秒在終端機印一行實際送出幀數與 `write` 失敗次數，例如 `[debug] 送出  62.5 幀/秒　write 失敗 0`。`--debug` 需要搭配 `--serial`；不加時行為和原本完全相同。
 
 ### 顯示內容（螢幕最上方一行，每秒更新一次）
 
@@ -161,10 +162,10 @@ fps 58 rx 61 drw 4.1/9.8ms gap 31 spi 20.0M
 
 ### 實作內容
 
-- `firmware/src/main.cpp`：`#if PERF_OVERLAY` 包住統計（`PerfStats`）與覆蓋層繪圖（`perfDrawOverlay`）。覆蓋層只在韌體上有，`Screen`／模式繪圖不變，所以 parity 測試不受影響。
-- `firmware/src/protocol.h`、`pc/protocol.py`：`FrameReader` 加 CRC 錯誤計數，不改封包格式；`tools/check.py` 加對應測試。
+- `firmware/src/main.cpp`：統計（`PerfStats`）與覆蓋層繪圖（`perfDrawOverlay`）在所有環境都編譯進去；`overlayActive()` 決定是否顯示（`PERF_OVERLAY=1`，或 3 秒內收到要求顯示的除錯控制封包）。覆蓋層只在韌體上有，`Screen`／模式繪圖不變，所以 parity 測試不受影響。
+- `firmware/src/protocol.h`、`pc/protocol.py`：`FrameReader` 加 CRC 錯誤計數，並解析除錯控制封包（`SYNC_DEBUG = 0x5C`，常數由 `python -m pc.gen_headers` 同步）；`tools/check.py` 測試除錯控制封包夾在畫面幀之間時不影響解析，parity 的位元組流也夾帶這種封包。
 - `platformio.ini`：所有 `perf*` 環境的 `build_flags` 有 `-D PERF_OVERLAY=1`。
-- `pc/main.py`：`--debug` 參數，每秒印出實際送出幀數與 `write` 失敗次數（`link.dropped` 的增量），不改封包。
+- `pc/main.py`：`--debug` 參數，每秒送除錯控制封包，並印出實際送出幀數與 `write` 失敗次數（`link.dropped` 的增量）。
 
 ## 5. 方案 3：bars 只重畫變色的範圍（dirty span）
 

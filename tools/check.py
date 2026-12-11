@@ -72,6 +72,20 @@ def check_protocol():
             frames.append(frame)
     check("封包解碼與重新同步", frames == [(1, 7, payload)] * 2, str(frames[:3]))
     check("CRC 錯誤計數", reader.crc_errors == 1, str(reader.crc_errors))
+    # 除錯控制封包（含 CRC 錯誤的）夾在畫面幀之間時，畫面幀仍要正確解析。
+    reader = protocol.FrameReader()
+    frames = []
+    bad_debug = bytearray(protocol.encode_debug(1))
+    bad_debug[-1] ^= 0xFF
+    stream = (protocol.encode_debug(1) + good + bytes(bad_debug) + good
+              + protocol.encode_debug(0))
+    for byte in stream:
+        frame = reader.feed(byte)
+        if frame:
+            frames.append(frame)
+    check("除錯控制封包解碼與重新同步",
+          reader.debug_count == 2 and reader.debug_flags == 0 and reader.crc_errors == 1 and len(frames) == 2,
+          f"debug_count={reader.debug_count} flags={reader.debug_flags} crc={reader.crc_errors} frames={len(frames)}")
     rr = protocol.ReportReader()
     got = [m for b in bytes([1, 0xA5]) + protocol.encode_report(1) + bytes([0xA5, 0x5B, 2, 0]) if (m := rr.feed(b)) is not None]
     check("模式回報解碼", got == [1], str(got))
@@ -91,7 +105,7 @@ def simulate():
             shots.append(app.canvas.pixels.copy())
         if f % 97 == 5:  # 雜訊、CRC 錯誤的幀、非目前模式的幀：都不應該畫
             other = (app.mode_index + 1) % len(MODES)
-            junk = bytes([0xA5, 0x13, 0xA5])
+            junk = bytes([0xA5, 0x13, 0xA5]) + protocol.encode_debug(1)
             bad = bytearray(protocol.encode_frame(app.mode_index, 0, app.mode.payload()))
             bad[-2] ^= 0x55
             wrong = protocol.encode_frame(other, 0, bytes(MODES[other].payload_size))

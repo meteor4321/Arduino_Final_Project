@@ -43,6 +43,9 @@ constexpr uint32_t MODE_REPORT_INTERVAL_MS = {config.MODE_REPORT_INTERVAL_MS};
 constexpr uint8_t SYNC0 = 0x{protocol.SYNC0:02X};
 constexpr uint8_t SYNC_FRAME = 0x{protocol.SYNC_FRAME:02X};
 constexpr uint8_t SYNC_REPORT = 0x{protocol.SYNC_REPORT:02X};
+constexpr uint8_t SYNC_DEBUG = 0x{protocol.SYNC_DEBUG:02X};
+constexpr int DEBUG_SIZE = {protocol.DEBUG_SIZE};
+constexpr uint8_t DEBUG_OVERLAY = 0x{protocol.DEBUG_OVERLAY:02X};
 constexpr int HEADER_SIZE = {protocol.HEADER_SIZE};
 constexpr int MAX_PAYLOAD = {protocol.MAX_PAYLOAD};
 

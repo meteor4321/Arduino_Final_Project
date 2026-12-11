@@ -4,7 +4,7 @@
     python -m pc --tone 1000         用測試音代替音訊
     python -m pc --mode mode_b       從指定模式開始
     python -m pc --serial COM5       同時送到 ESP32；模式改由 ESP32 的實體按鈕決定
-    python -m pc --serial COM5 --debug  每秒在終端機印出實際送出幀數與 write 失敗次數
+    python -m pc --serial COM5 --debug  每秒在終端機印出實際送出幀數與 write 失敗次數，並讓 TFT 顯示除錯覆蓋層
     python -m pc --serial COM5 --paced  計算與送封包改用獨立執行緒的固定節奏（方案 5，選用）
 
 沒有接 ESP32 時，在預覽視窗按空白鍵模擬實體按鈕。
@@ -18,7 +18,7 @@ from . import config
 from .audio import AudioWindow, CableSource, ToneSource
 from .gfx import Rgb565Canvas
 from .modes import MODES, mode_ids
-from .protocol import FrameReader, encode_frame
+from .protocol import DEBUG_OVERLAY, FrameReader, encode_debug, encode_frame
 from .screen import Screen
 
 
@@ -95,9 +95,11 @@ class App:
 
 
     def debug_report(self, now):
-        """--debug：累計送出的幀數，每秒在終端機印一行。對照 ESP32 覆蓋層的 rx 判斷瓶頸。"""
+        """--debug：累計送出的幀數，每秒在終端機印一行，並送除錯控制封包讓 ESP32 顯示覆蓋層。
+        對照 ESP32 覆蓋層的 rx 判斷瓶頸。"""
         if self.debug_start is None:
             self.debug_start, self.debug_sent, self.debug_dropped = now, 0, self.link.dropped
+            self.link.send(encode_debug(DEBUG_OVERLAY))
             return
         self.debug_sent += 1
         elapsed = now - self.debug_start
@@ -105,6 +107,7 @@ class App:
             dropped = self.link.dropped - self.debug_dropped
             print(f"[debug] 送出 {self.debug_sent / elapsed:5.1f} 幀/秒　write 失敗 {dropped}", flush=True)
             self.debug_start, self.debug_sent, self.debug_dropped = now, 0, self.link.dropped
+            self.link.send(encode_debug(DEBUG_OVERLAY))
 
 
 def parse_args(argv=None):
@@ -118,7 +121,7 @@ def parse_args(argv=None):
                         help="預覽畫面整數放大倍率，預設 3")
     parser.add_argument("--serial", metavar="COM埠", help="同時把封包送到 ESP32，例如 COM5")
     parser.add_argument("--debug", action="store_true",
-                        help="每秒在終端機印出實際送出幀數與 write 失敗次數（需要 --serial）")
+                        help="每秒在終端機印出實際送出幀數與 write 失敗次數，並讓 TFT 顯示除錯覆蓋層（需要 --serial）")
     parser.add_argument("--paced", action="store_true",
                         help="計算與送封包改在獨立執行緒以固定節奏執行，預覽降到約每秒 30 次")
     args = parser.parse_args(argv)

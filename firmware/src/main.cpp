@@ -10,7 +10,8 @@
 //
 // 幀率測試用的編譯旗標（platformio.ini 的 perf* 環境設定，說明見 docs/PERF_PLAN.md）：
 //   PERF_SPI_HZ   SPI 時脈，預設 40 MHz。
-//   PERF_OVERLAY  1＝在螢幕最上方顯示除錯覆蓋層（fps、rx、drw、gap、spi），預設 0。
+//   PERF_OVERLAY  1＝開機就顯示除錯覆蓋層（fps、rx、drw、gap、spi），預設 0。為 0 時，電腦端加
+//                 --debug 會每秒送除錯控制封包開啟覆蓋層，超過 3 秒沒收到就關閉。
 //   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 1。
 //   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
 #include <Arduino.h>
@@ -60,9 +61,14 @@ bool standby = true;
 bool buttonDown = false;
 uint32_t buttonChangeMs = 0;
 
-#if PERF_OVERLAY
 // 除錯覆蓋層：每秒統計一次，畫在第 0～8 列（一行 6×8 字），不會碰到 bars（柱頂最高第 17 列）
 // 和 Mode B（第 20～220 列）。畫覆蓋層的時間不計入 drw，也從 gap 扣除。
+// 統計一直在跑（成本很低）；PERF_OVERLAY=1 開機就顯示，否則由電腦 --debug 的除錯控制封包開啟。
+constexpr uint32_t DEBUG_TIMEOUT_MS = 3000;  // 超過這段時間沒收到除錯控制封包就關閉覆蓋層
+uint32_t debugSeenMs = 0;      // 最近一次收到除錯控制封包的時間
+uint32_t debugCountSeen = 0;   // 已處理到的 reader.debugCount
+bool debugOverlay = false;     // 最近一個除錯控制封包要求顯示覆蓋層
+bool overlayShown = false;     // 目前畫面上有覆蓋層
 struct PerfStats {
   uint32_t windowStartMs = 0;
   uint32_t rx = 0;           // CRC 正確的幀數（所有模式）
@@ -84,7 +90,16 @@ void perfFrameDrawn(uint32_t startUs, uint32_t endUs) {
   perf.lastDoneUs = endUs;
 }
 
+bool overlayActive(uint32_t now) {
+  return PERF_OVERLAY || (debugOverlay && now - debugSeenMs < DEBUG_TIMEOUT_MS);
+}
+
 void perfDrawOverlay(uint32_t now) {
+  if (overlayShown && !overlayActive(now)) {
+    // 電腦停止 --debug：整個畫面重畫一次把覆蓋層清掉（待機畫面本來就不畫覆蓋層）。
+    overlayShown = false;
+    if (!standby) screen.begin();
+  }
   if (now - perf.windowStartMs < 1000) return;
   uint32_t avgUs = perf.drawn ? perf.drawSumUs / perf.drawn : 0;
   uint32_t crc = reader.crcErrors - perf.crcBase;
@@ -98,7 +113,8 @@ void perfDrawOverlay(uint32_t now) {
   // 補空白到整行寬度（320 / 6 = 53 字），蓋掉上一次較長的文字，不需要先清除。
   char padded[54];
   snprintf(padded, sizeof padded, "%-53.53s", line);
-  if (!standby) {
+  if (!standby && overlayActive(now)) {
+    overlayShown = true;
     uint32_t t0 = micros();
     tft.setTextWrap(false);
     tft.setTextSize(1);
@@ -113,7 +129,6 @@ void perfDrawOverlay(uint32_t now) {
   perf.lastDoneUs = keepDone;
   perf.crcBase = reader.crcErrors;
 }
-#endif
 
 void sendModeReport() {
   uint8_t report[4];
@@ -145,9 +160,8 @@ void showSplash() {
 }
 
 void showStandby() {
-#if PERF_OVERLAY
   perf.lastDoneUs = 0;  // 待機期間不計 gap
-#endif
+  overlayShown = false;  // 待機畫面會整片重畫，覆蓋層一併清掉
   tft.fillScreen(ILI9341_BLACK);
   tft.setTextWrap(false);
   tft.setTextColor(ILI9341_WHITE);
@@ -214,14 +228,17 @@ void loop() {
   uint8_t latestMode = 0, latestLen = 0;
   while (Serial.available() > 0) {
     if (reader.feed((uint8_t)Serial.read())) {
-#if PERF_OVERLAY
       perf.rx++;
-#endif
       latestMode = reader.mode;
       latestLen = reader.payloadLen;
       memcpy(latest, reader.payload, latestLen);
       received = true;
     }
+  }
+  if (reader.debugCount != debugCountSeen) {  // 電腦 --debug 送來的除錯控制封包
+    debugCountSeen = reader.debugCount;
+    debugOverlay = reader.debugFlags & DEBUG_OVERLAY;
+    debugSeenMs = now;
   }
   if (received) {
     digitalWrite(PIN_LED, HIGH);
@@ -236,19 +253,13 @@ void loop() {
       screen.begin();
       standby = false;
     }
-#if PERF_OVERLAY
     uint32_t drawStartUs = micros();
     drawFrame(latestMode, latest, latestLen);
     perfFrameDrawn(drawStartUs, micros());
-#else
-    drawFrame(latestMode, latest, latestLen);
-#endif
     lastFrameMs = now;
   } else if (!standby && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {
     showStandby();
   }
-#if PERF_OVERLAY
   perfDrawOverlay(now);
-#endif
   if (now - lastReportMs >= MODE_REPORT_INTERVAL_MS) sendModeReport();
 }

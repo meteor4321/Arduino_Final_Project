@@ -16,12 +16,16 @@ static inline uint8_t crc8(const uint8_t *data, size_t len) {
 
 // 逐位元組解析電腦送來的幀；收到 CRC 正確的完整幀時回傳 true。
 // payload 指向內部緩衝區，下一次 feed() 前有效。
+// 同一個位元組流裡的除錯控制封包（A5 5C | flags | crc）也在這裡解析：CRC 正確時更新 debugFlags、
+// debugCount 加 1，回傳 false，不影響畫面幀的解析。
 struct FrameReader {
   uint8_t buf[HEADER_SIZE + MAX_PAYLOAD + 1];
   size_t len = 0;
   uint8_t mode = 0, seq = 0, payloadLen = 0;
   const uint8_t *payload = nullptr;
-  uint32_t crcErrors = 0;  // 長度完整但 CRC 不符而丟棄的幀數（除錯覆蓋層使用）
+  uint32_t crcErrors = 0;  // 長度完整但 CRC 不符而丟棄的封包數（除錯覆蓋層使用）
+  uint8_t debugFlags = 0;  // 最近一個除錯控制封包的 flags
+  uint32_t debugCount = 0;  // 收到的除錯控制封包數
 
   bool feed(uint8_t byte) {
     if (len == 0) {
@@ -29,8 +33,20 @@ struct FrameReader {
       return false;
     }
     if (len == 1) {
-      if (byte == SYNC_FRAME) buf[len++] = byte;
+      if (byte == SYNC_FRAME || byte == SYNC_DEBUG) buf[len++] = byte;
       else if (byte != SYNC0) len = 0;
+      return false;
+    }
+    if (buf[1] == SYNC_DEBUG) {  // 除錯控制封包：flags、crc 兩個位元組
+      buf[len++] = byte;
+      if (len < (size_t)DEBUG_SIZE) return false;
+      len = 0;
+      if (crc8(buf + 2, 1) == buf[3]) {
+        debugFlags = buf[2];
+        debugCount++;
+      } else {
+        crcErrors++;
+      }
       return false;
     }
     if (len == 4 && byte > MAX_PAYLOAD) {  // len 欄位不合理：丟棄並重新同步
