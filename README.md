@@ -65,11 +65,12 @@ python tools/check.py             # 開發檢查，push 前必跑
 
 #### 幀率測試環境
 
-`platformio.ini` 除了預設的 `nodemcu-32s`，還有依測試順序編號的 `perf0_pr_4mhz`、`perf1_spi20`、`perf2_dirty`、`perf3_spi40`、`perf3b_spi27`、`perf4_modeb_batch`，每個都在前一個的基礎上多開一項優化。在 VS Code 左側點 PlatformIO 圖示，展開要測的環境，點 Upload 即可燒入。這些環境會在螢幕最上方顯示一行除錯覆蓋層（`fps`、`rx`、`drw`、`gap`、`spi`），待機畫面最下面也會顯示 SPI 時脈。測試時電腦端可加兩個參數：
+`platformio.ini` 除了預設的 `nodemcu-32s`，還有依測試順序編號的 `perf0_pr_4mhz`、`perf1_spi20`、`perf2_dirty`、`perf3_spi40`、`perf3b_spi27`、`perf4_modeb_batch`、`perf5_panel119`（面板 119 Hz），每個都在前一個的基礎上多開一項優化。在 VS Code 左側點 PlatformIO 圖示，展開要測的環境，點 Upload 即可燒入。這些環境會在螢幕最上方顯示一行除錯覆蓋層（`fps`、`rx`、`drw`、`gap`、`spi`），待機畫面最下面也會顯示 SPI 時脈。測試時電腦端可加兩個參數：
 
 ```powershell
 python -m pc --serial COM5 --debug           # 讓 TFT 顯示除錯覆蓋層（任何環境都可以），並每秒印出實際送出幀數
 python -m pc --serial COM5 --debug --paced   # 計算與送封包改用獨立執行緒的固定節奏
+python -m pc --serial COM5 --debug --paced --refresh-ms 10 --hop 256   # 提高送幀頻率（搭配 perf5_panel119）
 ```
 
 各環境的內容、欄位意義與測試步驟見 [docs/PERF_PLAN.md](docs/PERF_PLAN.md)。

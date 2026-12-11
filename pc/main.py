@@ -6,6 +6,7 @@
     python -m pc --serial COM5       同時送到 ESP32；模式改由 ESP32 的實體按鈕決定
     python -m pc --serial COM5 --debug  每秒在終端機印出實際送出幀數與 write 失敗次數，並讓 TFT 顯示除錯覆蓋層
     python -m pc --serial COM5 --paced  計算與送封包改用獨立執行緒的固定節奏（方案 5，選用）
+    python -m pc --serial COM5 --paced --refresh-ms 10 --hop 256   提高送幀頻率（測試用，見 docs/PERF_PLAN.md）
 
 沒有接 ESP32 時，在預覽視窗按空白鍵模擬實體按鈕。
 """
@@ -124,16 +125,35 @@ def parse_args(argv=None):
                         help="每秒在終端機印出實際送出幀數與 write 失敗次數，並讓 TFT 顯示除錯覆蓋層（需要 --serial）")
     parser.add_argument("--paced", action="store_true",
                         help="計算與送封包改在獨立執行緒以固定節奏執行，預覽降到約每秒 30 次")
+    parser.add_argument("--refresh-ms", type=int, metavar="N",
+                        help=f"送幀間隔（毫秒），覆寫 REFRESH_MS（預設 {config.REFRESH_MS}）；小於 16 時建議加 --paced")
+    parser.add_argument("--hop", type=int, metavar="N",
+                        help=f"每批新音訊的樣本數，覆寫 HOP_SIZE（預設 {config.HOP_SIZE}），例如 256")
     args = parser.parse_args(argv)
     if args.tone is not None and not 20 <= args.tone < 20000:
         parser.error("測試頻率需介於 20 Hz 和 20 kHz 之間")
     if args.debug and not args.serial:
         parser.error("--debug 需要搭配 --serial")
+    if args.refresh_ms is not None and not 1 <= args.refresh_ms <= 1000:
+        parser.error("--refresh-ms 需介於 1 和 1000 之間")
+    if args.hop is not None and not 1 <= args.hop <= config.FFT_SIZE:
+        parser.error(f"--hop 需介於 1 和 {config.FFT_SIZE} 之間")
     return args
+
+
+def apply_overrides(args):
+    """把測試用參數寫回 config，之後的音訊來源、主迴圈與預覽都讀到新值。"""
+    if args.refresh_ms is not None:
+        config.REFRESH_MS = args.refresh_ms
+        if args.refresh_ms < 16 and not args.paced:
+            print("提醒：--refresh-ms 小於 16 時，Windows 上 Tk 的計時精度不夠，建議加上 --paced。")
+    if args.hop is not None:
+        config.HOP_SIZE = args.hop
 
 
 def main(argv=None):
     args = parse_args(argv)
+    apply_overrides(args)
     try:
         import numpy as np
         sd = None

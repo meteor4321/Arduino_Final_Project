@@ -4,7 +4,6 @@ Spectrum、DisplaySmoother、frequency_label 是原本 test_spectrum_bars.py 的
 數學內容沒有更動；BarsMode 把它們接上共用的模式介面（見 docs/DEVELOPMENT.md）。
 """
 
-from ...config import HOP_SIZE
 from . import spec
 from .config import *  # noqa: F401,F403  計算核心直接使用模式參數名稱
 
@@ -73,8 +72,9 @@ class Spectrum:
         return 10 * np.log10(np.maximum(band_power, 1e-12))
 
     def push(self, block):
-        self.samples[:-HOP_SIZE] = self.samples[HOP_SIZE:]
-        self.samples[-HOP_SIZE:] = block
+        hop = len(block)  # 依實際區塊長度移動，電腦端用 --hop 改 HOP_SIZE 時也正確
+        self.samples[:-hop] = self.samples[hop:]
+        self.samples[-hop:] = block
         return self.levels(self.samples)
 
 

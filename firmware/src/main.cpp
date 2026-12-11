@@ -14,6 +14,7 @@
 //                 --debug 會每秒送除錯控制封包開啟覆蓋層，超過 3 秒沒收到就關閉。
 //   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 1。
 //   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
+//   PERF_PANEL_HZ     面板掃描頻率（ILI9341 的 FRMCTR1），預設 79（Adafruit 初始化值），可設 100 或 119。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
@@ -37,6 +38,14 @@ constexpr int PIN_LED = 2;
 #ifndef PERF_MODEB_BATCH
 #define PERF_MODEB_BATCH 1
 #endif
+#ifndef PERF_PANEL_HZ
+#define PERF_PANEL_HZ 79
+#endif
+// ILI9341 FRMCTR1 的第二個參數（RTNA，DIVA＝0 時）：0x18＝79 Hz、0x13＝100 Hz、0x10＝119 Hz。
+// 面板掃描比送幀快時才看得到超過 79 幀；模組沒有拉出 TE 腳，提高後可能出現撕裂線，要目視確認。
+constexpr uint8_t panelRtna(int hz) { return hz == 119 ? 0x10 : hz == 100 ? 0x13 : 0x18; }
+static_assert(PERF_PANEL_HZ == 79 || PERF_PANEL_HZ == 100 || PERF_PANEL_HZ == 119,
+              "PERF_PANEL_HZ 只支援 79、100、119");
 constexpr uint32_t LED_BLINK_MS = 20;
 
 Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
@@ -181,7 +190,9 @@ void showStandby() {
   tft.setCursor(20, 215);
   tft.print("SPI ");
   tft.print(PERF_SPI_HZ / 1000000.0, 1);
-  tft.print(" MHz");
+  tft.print(" MHz  ");
+  tft.print(PERF_PANEL_HZ);
+  tft.print(" Hz");
   standby = true;
 }
 
@@ -211,6 +222,10 @@ void setup() {
   pinMode(PIN_TFT_BL, OUTPUT);  // 背光接 GPIO32 時需要拉高才會亮
   digitalWrite(PIN_TFT_BL, HIGH);
   tft.begin(PERF_SPI_HZ);
+  if (PERF_PANEL_HZ != 79) {  // Adafruit 初始化已設 79 Hz，其他值才需要另外送
+    const uint8_t frmctr1[] = {0x00, panelRtna(PERF_PANEL_HZ)};
+    tft.sendCommand(ILI9341_FRMCTR1, frmctr1, sizeof frmctr1);
+  }
   tft.setRotation(TFT_ROTATION);
   selfTest();
   showSplash();

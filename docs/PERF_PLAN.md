@@ -227,6 +227,43 @@ fps 58 rx 61 drw 4.1/9.8ms gap 31 spi 20.0M
 - Mode B 封包 150 位元組，每秒 62.5 幀約占 115200 baud 的 81%。
 - 只有覆蓋層在 Mode B 下量到 `rx` 明顯低於電腦送出的幀數時才處理。做法由組員決定：減少 `POINT_COUNT`（會改變波形的細緻度）或提高 baud（會影響兩種模式與燒錄設定，屬共用修改）。
 
+## 10. 突破 60 幀（2026-12-11 新增）
+
+現場實測顯示 fps 一直等於 rx（約 60），每幀繪圖只要約 5 ms（bars）或 10 ms（Mode B），所以上限是電腦每 16 ms 送一幀（`REFRESH_MS = 16`）。要再往上，要同時處理三關：
+
+| 關卡 | 限制 | 做法 |
+| --- | --- | --- |
+| 電腦送幀頻率 | `REFRESH_MS = 16`，約 62.5 幀；Windows 上 Tk 計時精度約 15.6 ms | `--paced --refresh-ms 10`（100 幀）或 `8`（125 幀） |
+| 新音訊的頻率 | 每 512 個樣本（約 10.7 ms）一批，超過約 94 幀時有些幀沒有新音訊 | `--hop 256`（約 5.3 ms 一批），分析視窗長度不變 |
+| 面板掃描 | Adafruit 初始化設定約 79 Hz，超過的幀看不到 | `perf5_panel119`（`PERF_PANEL_HZ=119`） |
+| 序列埠（只有 Mode B） | 115200 baud 下 Mode B 一幀 150 B，上限約 77 幀 | 暫不處理（見下） |
+
+### 電腦端參數（預設行為不變）
+
+- `--refresh-ms N`：覆寫 `REFRESH_MS`。小於 16 時一定要加 `--paced`，否則會印出提醒。
+- `--hop N`：覆寫 `HOP_SIZE`（1～4096），例如 256。bars 的 `Spectrum.push` 改成依實際區塊長度移動，`--hop` 不會出錯；Mode B 的計算只讀 `window.samples`，不受影響。
+
+### `perf5_panel119`
+
+正式版設定（40 MHz、dirty span、Mode B 批次繪圖）＋覆蓋層＋`PERF_PANEL_HZ=119`：`tft.begin` 之後送 `FRMCTR1 = 0x00, 0x10`。待機畫面最下面一行會顯示「SPI 40.0 MHz  119 Hz」，確認燒對。模組沒有拉出 TE 腳，無法和面板掃描同步，提高後可能出現水平撕裂線，要目視確認。
+
+### 測試步驟
+
+1. 燒入 `perf5_panel119`，在 bars 模式下依序執行，各播同一段音樂 30 秒，記下覆蓋層的 `fps`、`rx`、`drw`、`gap`：
+   - `python -m pc --serial COMx --debug --paced`（16 ms，基準）
+   - `python -m pc --serial COMx --debug --paced --refresh-ms 10`
+   - `python -m pc --serial COMx --debug --paced --refresh-ms 10 --hop 256`
+   - `python -m pc --serial COMx --debug --paced --refresh-ms 8 --hop 256`
+2. 目視比較是否明顯更順、有沒有撕裂線。看不出差別或撕裂明顯時，維持 79 Hz 與 16 ms。
+3. Mode B 在 115200 baud 下上限約 77 幀，`--refresh-ms 10` 時 Mode B 的 `rx` 會卡在約 77 以下，這是預期的。
+
+### Mode B 超過約 77 幀：暫不處理
+
+評估過兩種做法，目前都不採用：
+
+- 提高 baud（例如 460800）：電腦端與韌體要一起改，屬共用修改，暫不做。
+- `perf7`：Mode B 取樣點 48→24（payload 144→72 B）。Alex 不希望犧牲波形細節，暫停。
+
 ## 9. 交付順序與分支
 
 1. 方案 1～6 已在 `alex/integrate-ili9341-perf` 依序 commit，每個 commit 都通過 `python tools/check.py`，所有環境都能編譯。
