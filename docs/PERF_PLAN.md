@@ -51,7 +51,7 @@ Alex 依「現場測試步驟」逐一燒錄測試，畫面都正常，40 MHz �
 | 2 | 除錯覆蓋層 | 已完成 | 所有 `perf*` 環境都會顯示；電腦端加 `--debug` |
 | 3 | bars dirty span | 已完成，`check.py` 確認新舊路徑逐像素相同 | `perf2_dirty` |
 | 4 | SPI 40 MHz（退路 26.67 MHz） | 已完成 | `perf3_spi40`、`perf3b_spi27` |
-| 5 | 電腦端獨立送封包節奏 | 已完成，選用參數 `--paced` | 只有 `rx` 不足時才加 `--paced` |
+| 5 | 電腦端獨立送封包節奏 | 已完成，2026-12-11 起為預設（`--no-paced` 關閉） | 預設就是 |
 | 6 | Mode B 批次繪圖 | 已完成，`check.py` 確認畫面不變 | `perf4_modeb_batch`，最後才測 |
 | 7 | Mode B 序列埠頻寬 | 未實作（條件式，屬組員） | 看 Mode B 的 `rx` |
 
@@ -190,9 +190,9 @@ fps 58 rx 61 drw 4.1/9.8ms gap 31 spi 20.0M
 
 ## 7. 方案 5（條件式）：電腦端送封包脫離 Tk 迴圈
 
-**已做成選用參數 `--paced`（預設關閉）。只在方案 2 量到 `rx` 明顯低於 60（例如低於 55）、且 `--debug` 顯示送出幀數也不足時才加上測試。**
+**2026-12-11 起改為預設（`--no-paced` 可以關閉）。** 現場用 `--paced --refresh-ms 10` 實測，bars 可以收到並畫出約 100 幀，送幀節奏比 Tk 計時穩定。
 
-- 用法：`python -m pc --serial COMx --debug --paced`。
+- 用法：預設即開啟；要改回舊的 Tk 計時，用 `python -m pc --serial COMx --debug --no-paced`。
 - 原因推測：`preview.py` 每個 tick 要把 960×720 的畫面編碼成 PPM 交給 Tk 解碼，而且 Windows 上 `root.after` 的計時精度約 15.6 ms，兩者都可能讓 tick 間隔超過 16 ms。這部分目前沒有實測，所以列為條件式方案。
 - 做法（`pc/preview.py` 的 `PacedTicker`）：計算與送封包在獨立執行緒以 `time.perf_counter()` 固定 `REFRESH_MS` 節奏呼叫 `app.tick()`，落後超過一幀時重新對齊、不連續補送；Tk 只負責約每秒 30 次顯示最新畫面。兩個執行緒以同一把鎖存取 `app`（包括空白鍵模擬按鈕）。`App.tick()` 介面不變，`tools/check.py` 照常可測。用測試音實測每秒 62.3 次 tick（目標 62.5）。
 - 驗收：`--debug` 的終端機輸出中，實際送出幀數穩定在 60 以上，覆蓋層 `rx` 跟著提高。
@@ -225,14 +225,14 @@ fps 58 rx 61 drw 4.1/9.8ms gap 31 spi 20.0M
 
 | 關卡 | 限制 | 做法 |
 | --- | --- | --- |
-| 電腦送幀頻率 | `REFRESH_MS = 16`，約 62.5 幀；Windows 上 Tk 計時精度約 15.6 ms | `--paced --refresh-ms 10`（100 幀）或 `8`（125 幀） |
+| 電腦送幀頻率 | `REFRESH_MS = 16`，約 62.5 幀；Windows 上 Tk 計時精度約 15.6 ms | `--refresh-ms 10`（100 幀）或 `8`（125 幀）；需要 `--paced`（預設已開） |
 | 新音訊的頻率 | 每 512 個樣本（約 10.7 ms）一批，超過約 94 幀時有些幀沒有新音訊 | `--hop 256`（約 5.3 ms 一批），分析視窗長度不變 |
 | 面板掃描 | Adafruit 初始化設定約 79 Hz，超過的幀看不到 | `perf5_panel119`（`PERF_PANEL_HZ=119`） |
 | 序列埠（只有 Mode B） | 原本 Mode B 一幀 150 B，115200 baud 下上限約 77 幀 | `perf7`：Mode B 參數化傳送，一幀 14 B（見下） |
 
 ### 電腦端參數（預設行為不變）
 
-- `--refresh-ms N`：覆寫 `REFRESH_MS`。小於 16 時一定要加 `--paced`，否則會印出提醒。
+- `--refresh-ms N`：覆寫 `REFRESH_MS`。小於 16 時不要加 `--no-paced`，否則會印出提醒。
 - `--hop N`：覆寫 `HOP_SIZE`（1～4096），例如 256。bars 的 `Spectrum.push` 改成依實際區塊長度移動，`--hop` 不會出錯；Mode B 的計算只讀 `window.samples`，不受影響。
 
 ### `perf5_panel119`
@@ -242,10 +242,10 @@ fps 58 rx 61 drw 4.1/9.8ms gap 31 spi 20.0M
 ### 測試步驟
 
 1. 燒入 `perf5_panel119`，在 bars 模式下依序執行，各播同一段音樂 30 秒，記下覆蓋層的 `fps`、`rx`、`drw`、`gap`：
-   - `python -m pc --serial COMx --debug --paced`（16 ms，基準）
-   - `python -m pc --serial COMx --debug --paced --refresh-ms 10`
-   - `python -m pc --serial COMx --debug --paced --refresh-ms 10 --hop 256`
-   - `python -m pc --serial COMx --debug --paced --refresh-ms 8 --hop 256`
+   - `python -m pc --serial COMx --debug`（16 ms，基準）
+   - `python -m pc --serial COMx --debug --refresh-ms 10`
+   - `python -m pc --serial COMx --debug --refresh-ms 10 --hop 256`
+   - `python -m pc --serial COMx --debug --refresh-ms 8 --hop 256`
 2. 目視比較是否明顯更順、有沒有撕裂線。看不出差別或撕裂明顯時，維持 79 Hz 與 16 ms。
 3. 切到 Mode B 用同樣的指令再測一次。perf7 之後 Mode B 一幀只有 14 B，`--refresh-ms 10` 時 `rx` 應該跟得上 100。
 

@@ -1,6 +1,7 @@
 """TFT 預覽視窗：把模擬的 320×240 RGB565 畫面以整數倍最近鄰放大顯示。
 
-預設由 Tk 的 after() 每 REFRESH_MS 呼叫一次 app.tick() 並更新畫面。加上 --paced 時（方案 5，
+paced=False（python -m pc --no-paced）時由 Tk 的 after() 每 REFRESH_MS 呼叫一次 app.tick() 並更新畫面。
+paced=True（預設，方案 5，
 見 docs/PERF_PLAN.md），計算與送封包改在獨立執行緒以 time.perf_counter() 固定節奏執行，
 Tk 只負責約每秒 30 次顯示最新畫面；兩個執行緒以同一把鎖存取 app。
 """

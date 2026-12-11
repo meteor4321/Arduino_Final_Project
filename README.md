@@ -69,8 +69,8 @@ python tools/check.py             # 開發檢查，push 前必跑
 
 ```powershell
 python -m pc --serial COM5 --debug           # 讓 TFT 顯示除錯覆蓋層（任何環境都可以），並每秒印出實際送出幀數
-python -m pc --serial COM5 --debug --paced   # 計算與送封包改用獨立執行緒的固定節奏
-python -m pc --serial COM5 --debug --paced --refresh-ms 10 --hop 256   # 提高送幀頻率（搭配 perf5_panel119）
+python -m pc --serial COM5 --debug --no-paced   # 改回由預覽視窗計時送封包（預設已是獨立執行緒的固定節奏）
+python -m pc --serial COM5 --debug --refresh-ms 10 --hop 256   # 提高送幀頻率（搭配 perf5_panel119）
 ```
 
 各環境的內容、欄位意義與測試步驟見 [docs/PERF_PLAN.md](docs/PERF_PLAN.md)。
