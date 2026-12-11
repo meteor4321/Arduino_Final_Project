@@ -12,8 +12,6 @@
 //   PERF_SPI_HZ   SPI 時脈，預設 40 MHz。
 //   PERF_OVERLAY  1＝開機就顯示除錯覆蓋層（fps、rx、drw、gap、spi），預設 0。為 0 時，電腦端加
 //                 --debug 會每秒送除錯控制封包開啟覆蓋層，超過 3 秒沒收到就關閉。
-//   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 1。
-//   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
 //   PERF_PANEL_HZ     面板掃描頻率（ILI9341 的 FRMCTR1），預設 79（Adafruit 初始化值），可設 100 或 119。
 //   PERF_MODEB_AA     Mode B 反鋸齒，定義在 modes/mode_b/mode_b_draw.h，預設 0。
 //   PERF_MODEB_COLUMN Mode B 逐欄合成後合併寫入，定義在 modes/mode_b/mode_b_draw.h，預設 0。
@@ -28,7 +26,7 @@
 #include "batch_gfx.h"
 
 constexpr int PIN_LED = 2;
-// 預設值採用 2026-12-11 現場測試後選定的組合（40 MHz、bars dirty span、Mode B 批次繪圖），
+// 預設值採用 2026-12-11 現場測試後選定的組合（40 MHz；bars dirty span 與 Mode B 批次繪圖已固定採用），
 // 見 docs/PERF_PLAN.md。40 MHz 若出現雜點或錯位，改成 26666666 或 20000000。
 // 幀率測試用的 PlatformIO 環境（platformio.ini 的 perf*）會用 -D 覆寫這些值。
 #ifndef PERF_SPI_HZ
@@ -36,9 +34,6 @@ constexpr int PIN_LED = 2;
 #endif
 #ifndef PERF_OVERLAY
 #define PERF_OVERLAY 0
-#endif
-#ifndef PERF_MODEB_BATCH
-#define PERF_MODEB_BATCH 1
 #endif
 #ifndef PERF_PANEL_HZ
 #define PERF_PANEL_HZ 79
@@ -62,14 +57,12 @@ Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 Screen<Adafruit_ILI9341> screen(tft, 0);  // 開機預設模式 0（bars）
 FrameReader reader;
 
-// 畫一幀。PERF_MODEB_BATCH=1 時 Mode B 走批次繪圖；覆蓋層在這之外畫，不會落在交易內。
+// 畫一幀。Mode B 一律走批次繪圖（整幀一次 SPI 交易，batch_gfx.h）；覆蓋層在這之外畫，不會落在交易內。
 void drawFrame(uint8_t mode, const uint8_t *payload, uint8_t len) {
-#if PERF_MODEB_BATCH
   if (mode == MODE_MODE_B) {
     drawFrameBatched(screen, mode, payload, len);
     return;
   }
-#endif
   screen.onFrame(mode, payload, len);
 }
 

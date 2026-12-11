@@ -105,29 +105,21 @@ Mode B（同一段合成音樂、PR #1 的 `mode_b`）：每幀平均寫入 2,49
 
 所有方案都以編譯旗標控制。`platformio.ini` 有下列環境，每一個都在前一個的基礎上多開一項，名稱前綴數字讓 PlatformIO 側欄照測試順序排列。Alex 在 VS Code 的 PlatformIO 側欄選環境、按 Upload，就能燒入對應的組合，**不需要切 branch，電腦端程式也不用動**（每個方案的畫面都和現行逐像素相同，電腦端完全共用）。除錯覆蓋層（方案 2）在所有 `perf*` 環境都以 `-D PERF_OVERLAY=1` 開啟，預設環境 `nodemcu-32s` 不開。
 
-| 環境 | `PERF_SPI_HZ` | `PERF_DIRTY_SPAN` | `PERF_MODEB_BATCH` | 用途 |
-| --- | --- | --- | --- | --- |
-| `perf0_pr_4mhz` | 4000000 | 0 | 0 | PR #1 原本的 4 MHz，作為基準 |
-| `perf1_spi20` | 20000000 | 0 | 0 | 方案 1：修正為 20 MHz |
-| `perf2_dirty` | 20000000 | 1 | 0 | 再加方案 3：dirty span |
-| `perf3_spi40` | 40000000 | 1 | 0 | 再加方案 4：40 MHz |
-| `perf3b_spi27` | 26666666 | 1 | 0 | 40 MHz 出現雜點時的退路 |
-| `perf4_modeb_batch` | 40000000 | 1 | 1 | 再加方案 6：Mode B 批次繪圖（40 MHz 不穩時把時脈換成 26666666 比較） |
-| `nodemcu-32s`（預設） | 40000000 | 1 | 1 | 正式版本（2026-12-11 測試後選定，不顯示覆蓋層） |
+2026-12-11 現場測試後，`perf0_pr_4mhz`、`perf1_spi20`、`perf2_dirty`、`perf3_spi40`、`perf3b_spi27`、`perf4_modeb_batch` 已套用為預設並移除，對應的舊程式路徑（`PERF_DIRTY_SPAN=0` 的整根重畫、`PERF_MODEB_BATCH=0` 的逐次交易）也一併刪除；它們的實測數字保留在「現場實測結果」一節。目前的環境：
 
-所有 `perf*` 環境都有 `PERF_OVERLAY=1`，並繼承 `nodemcu-32s`，只多加 `build_flags`。旗標沒有設定時的預設值寫在程式裡：`PERF_SPI_HZ`、`PERF_OVERLAY`、`PERF_MODEB_BATCH` 在 `main.cpp`，`PERF_DIRTY_SPAN` 在 `modes/bars/bars_draw.h`。方案 5 是電腦端參數 `--paced`，沒有對應的 PlatformIO 環境。
+| 環境 | 內容 | 電腦端參數 |
+| --- | --- | --- |
+| `nodemcu-32s`（預設） | 正式版：40 MHz、bars dirty span、Mode B 批次繪圖，覆蓋層關（`--debug` 可叫出） | 無 |
+| `perf5_panel119` | 正式版＋覆蓋層＋面板 119 Hz | `--refresh-ms 10 --hop 256` |
+| `perf8_modeb_aa` | 正式版＋覆蓋層＋Mode B 反鋸齒（方案 8） | `--aa` |
+| `perf9_modeb_column` | 正式版＋覆蓋層＋Mode B 逐欄合成（方案 9） | `--column` |
+| `perf9b_modeb_column_aa` | 正式版＋覆蓋層＋Mode B 逐欄合成＋反鋸齒 | `--column --aa` |
 
-### 現場測試步驟
+旗標沒有設定時的預設值：`PERF_SPI_HZ`、`PERF_OVERLAY`、`PERF_PANEL_HZ` 在 `main.cpp`，`PERF_MODEB_AA`、`PERF_MODEB_COLUMN` 在 `modes/mode_b/mode_b_draw.h`。電腦端參數要和燒錄的環境一致，預覽才會和 TFT 相同。
 
-每一步都執行 `python -m pc --serial COMx --debug`，播放同一段音樂 30 秒，在 bars 模式下拍下螢幕上方的覆蓋層數字（`fps`、`rx`、`drw`、`gap`），並記下終端機每秒印出的實際送出幀數。燒錄前記得先關掉電腦端程式（COM 埠會被占用）。
+### 現場測試步驟（2026-12-11 第一輪，已完成）
 
-1. 燒入 `perf0_pr_4mhz`，記錄基準。
-2. 燒入 `perf1_spi20`，確認改回 20 MHz 的效果。
-3. 燒入 `perf2_dirty`，確認 dirty span 的效果。
-4. 燒入 `perf3_spi40`，目視檢查畫面有沒有雜點或錯位；有的話改燒 `perf3b_spi27` 再測一次。
-5. 看覆蓋層的 `rx` 欄位：bars 明顯低於 60 時，對照終端機的送出幀數。送出幀數本身就低，代表電腦端送得不夠快，改用 `python -m pc --serial COMx --debug --paced`（方案 5）再測一次；送出幀數正常但 `rx` 低，或行尾出現 `crc`，代表序列埠傳輸有問題。
-6. 把結果記到 `docs/PROGRESS.md`，並把選定的組合寫進預設環境 `nodemcu-32s`。
-7. 以上都確認有效後，才開始 Mode B（方案 6、7）：先和組員確認，再燒入 `perf4_modeb_batch`，切到 Mode B 比較 `drw` 與 `rx`。
+依序燒入 `perf0_pr_4mhz` → `perf1_spi20` → `perf2_dirty` → `perf3_spi40`（有雜點改 `perf3b_spi27`）→ `perf4_modeb_batch`，每一步執行 `python -m pc --serial COMx --debug` 播放同一段音樂 30 秒，記錄覆蓋層數字。結果見「現場實測結果」。之後的測試步驟寫在各方案的章節（方案 8、9 與「突破 60 幀」）。
 
 ## 4. 方案 2：除錯覆蓋層
 

@@ -4,8 +4,8 @@
 2. 封包編碼、解碼與重新同步
 3. 每個模式都能計算、編碼並畫出 payload，長度符合登錄的 PAYLOAD_SIZE
 4. 若電腦上有 g++：編譯 firmware/host_test/parity.cpp，與 Python 預覽逐像素比對
-   （bars 的 dirty span 新路徑、PERF_DIRTY_SPAN=0 舊路徑、Mode B 批次繪圖轉接層、Mode B 反鋸齒各編一次；
-     反鋸齒另外用 Python 的 mode_b draw.AA＝True 重跑一次模擬）
+   （預設設定之外，Mode B 反鋸齒、逐欄合成及兩者同時開啟各編一次，Python 用對應的
+     mode_b draw.AA／draw.COLUMN 重跑模擬）
    （含模式切換、雜訊位元組、CRC 錯誤與非目前模式的幀）
 """
 
@@ -172,16 +172,10 @@ def main():
     check_protocol()
     stream, switches, shots = simulate()
     check_modes(shots)
-    # 韌體預設路徑之外，再用舊的整根重畫路徑（PERF_DIRTY_SPAN=0）與 Mode B 批次繪圖轉接層
-    # （PARITY_MODEB_BATCH=1）各編一次，全部都要和 Python 預覽一致。
-    check_parity(stream, switches, shots, (
-        ("韌體與 Python 預覽逐像素一致", []),
-        ("韌體舊繪圖路徑（PERF_DIRTY_SPAN=0）與 Python 預覽逐像素一致", ["-DPERF_DIRTY_SPAN=0"]),
-        ("Mode B 批次繪圖轉接層與 Python 預覽逐像素一致", ["-DPARITY_MODEB_BATCH=1"]),
-    ))
+    check_parity(stream, switches, shots, (("韌體與 Python 預覽逐像素一致", []),))
     # Mode B 反鋸齒與逐欄合成：Python 用對應的 draw.AA／draw.COLUMN 重跑模擬，韌體用對應的旗標編譯。
     for aa, column, name, flags in (
-        (True, False, "Mode B 反鋸齒（PERF_MODEB_AA=1）", ["-DPERF_MODEB_AA=1", "-DPARITY_MODEB_BATCH=1"]),
+        (True, False, "Mode B 反鋸齒（PERF_MODEB_AA=1）", ["-DPERF_MODEB_AA=1"]),
         (False, True, "Mode B 逐欄合成（PERF_MODEB_COLUMN=1）", ["-DPERF_MODEB_COLUMN=1"]),
         (True, True, "Mode B 逐欄合成＋反鋸齒", ["-DPERF_MODEB_COLUMN=1", "-DPERF_MODEB_AA=1"]),
     ):

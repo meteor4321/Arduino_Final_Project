@@ -2,9 +2,8 @@
 // 供 tools/check.py 和 Python 預覽逐像素比對。不會燒進 ESP32。
 //   g++ -std=c++17 -I firmware/src firmware/host_test/parity.cpp -o parity
 //   parity <封包串流檔> <模式切換檔> <輸出檔>
-// 編譯旗標：-DPERF_DIRTY_SPAN=0 測 bars 舊繪圖路徑；-DPARITY_MODEB_BATCH=1 讓 Mode B 走 batch_gfx.h 的
-// 批次繪圖轉接層（方案 6），確認轉接後的畫面不變；-DPERF_MODEB_AA=1、-DPERF_MODEB_COLUMN=1 測 Mode B
-// 反鋸齒與逐欄合成（方案 8、9）。
+// Mode B 和韌體一樣一律走 batch_gfx.h 的批次繪圖轉接層。編譯旗標 -DPERF_MODEB_AA=1、-DPERF_MODEB_COLUMN=1
+// 測 Mode B 反鋸齒與逐欄合成（方案 8、9）。
 #include <cstdio>
 #include <cstdint>
 #include <vector>
@@ -53,9 +52,7 @@ static void writeColumn(MockGfx &g, int16_t x, int16_t y, int16_t h, const uint1
 }
 
 static bool drawFrame(Screen<MockGfx> &screen, uint8_t mode, const uint8_t *payload, uint8_t len) {
-#if PARITY_MODEB_BATCH || PERF_MODEB_COLUMN
   if (mode == MODE_MODE_B) return drawFrameBatched(screen, mode, payload, len);
-#endif
   return screen.onFrame(mode, payload, len);
 }
 
