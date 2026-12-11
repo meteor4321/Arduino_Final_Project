@@ -69,7 +69,7 @@ Python 端（`pc/modes/<key>/`）：
 
 畫面要一致，靠的是兩邊執行一模一樣的繪圖步驟，所以：
 
-1. 只能使用 `fillScreen`、`fillRect`、`drawFastHLine`、`drawFastVLine`、`drawPixel`。這些是 `pc/gfx.py` 的 `Rgb565Canvas` 和 Adafruit_GFX 都有的方法。需要新的繪圖指令時，要在 `pc/gfx.py`、`firmware/host_test/parity.cpp` 的 `MockGfx` 一起加，並且屬於共用修改。
+1. 只能使用 `fillScreen`、`fillRect`、`drawFastHLine`、`drawFastVLine`、`drawPixel`，以及 `writeColumn`（一次寫入一段垂直像素，2026-12-11 為 Mode B 方案 9 新增）。前五個是 `pc/gfx.py` 的 `Rgb565Canvas` 和 Adafruit_GFX 都有的方法；`writeColumn` 在 Python 是 `Rgb565Canvas.writeColumn(x, y, h, colors)`，在韌體是自由函式 `writeColumn(gfx, x, y, h, colors)`，依 gfx 型別實作在 `batch_gfx.h`（批次繪圖）、`main.cpp`（直接寫 TFT）與 `host_test/parity.cpp`（模擬畫布），用 `setAddrWindow`＋`writePixels`。需要新的繪圖指令時，要在 `pc/gfx.py`、`firmware/host_test/parity.cpp` 的 `MockGfx` 一起加，並且屬於共用修改。
 2. 繪圖只用整數運算。除法只用在非負數上，Python 用 `//`，C++ 用 `/`。顏色混合用共用的 `blend565`。
 3. 浮點數計算（FFT、平滑、色表）放在電腦端。要給韌體用的表格（例如色階），在 `spec.py` 先算好，再由 `header_text()` 輸出成常數。
 4. `draw.py` 和 `<key>_draw.h` 的函式名稱、變數名稱和步驟要一一對應。改一邊，另一邊也要在同一個 commit 裡改。

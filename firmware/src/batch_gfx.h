@@ -18,6 +18,14 @@ struct BatchGfx {
   void drawPixel(int16_t x, int16_t y, uint16_t c) { t.writePixel(x, y, c); }
 };
 
+// 一次寫入一段垂直像素（Mode B 方案 9）：設定一次繪圖範圍，再連續送出 h 個像素。
+// 由模式程式以 writeColumn(gfx, ...) 呼叫（自由函式，依 gfx 的型別選擇實作）。
+template <class T>
+void writeColumn(BatchGfx<T> &gfx, int16_t x, int16_t y, int16_t h, const uint16_t *colors) {
+  gfx.t.setAddrWindow(x, y, 1, h);
+  gfx.t.writePixels((uint16_t *)colors, h);
+}
+
 // 和 Screen::onFrame 相同的檢查，但整幀在一次 SPI 交易內畫完。
 template <class T>
 bool drawFrameBatched(Screen<T> &screen, uint8_t m, const uint8_t *payload, uint8_t len) {

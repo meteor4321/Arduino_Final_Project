@@ -65,6 +65,14 @@ WAVE_565 = tuple(
 AA_BITS = 3
 AA_LEVELS = 1 << AA_BITS
 
+# 方案 9（逐欄合成）：覆蓋率 c/8 換成 blend565 的混色比例（0～255），和實際的下層顏色混色
+AA_ALPHA = tuple((c * 255 + AA_LEVELS // 2) // AA_LEVELS for c in range(AA_LEVELS + 1))
+
+# 方案 9：同一欄兩段要寫的列，中間沒變色的列不超過這個數就合併成一次寫入。
+# 多寫幾個像素比多一次寫入便宜；2026-12-11 用合成音樂掃描 0/4/8/16/32，假設每次寫入 5～10 µs、
+# 40 MHz 時 16 都是最低或並列最低（見 docs/PERF_PLAN.md 方案 9）。
+COLUMN_GAP = 16
+
 # AA_565[k][c]：第 k 層顏色以 c/8 的覆蓋率和背景混色（c＝0 是背景，c＝8 是原色）
 AA_565 = tuple(
     tuple(
@@ -175,6 +183,8 @@ def header_text():
             lines.append("    " + ", ".join(str(v) for v in values[n:n + per_line]) + ",")
         return "\n".join(lines)
 
+    aa_alpha = ", ".join(str(v) for v in AA_ALPHA)
+
     aa_rows = ",\n".join(
         "    {" + ", ".join(f"0x{c:04X}" for c in row) + "}"
         for row in AA_565
@@ -221,6 +231,9 @@ constexpr int AA_LEVELS = {AA_LEVELS};
 static const uint16_t AA_565[LAYERS][AA_LEVELS + 1] = {{
 {aa_rows}
 }};
+
+constexpr uint8_t AA_ALPHA[AA_LEVELS + 1] = {{{aa_alpha}}};
+constexpr int COLUMN_GAP = {COLUMN_GAP};
 
 }}  // namespace mode_b
 """

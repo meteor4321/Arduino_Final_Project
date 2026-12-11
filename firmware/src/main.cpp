@@ -16,6 +16,7 @@
 //   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
 //   PERF_PANEL_HZ     面板掃描頻率（ILI9341 的 FRMCTR1），預設 79（Adafruit 初始化值），可設 100 或 119。
 //   PERF_MODEB_AA     Mode B 反鋸齒，定義在 modes/mode_b/mode_b_draw.h，預設 0。
+//   PERF_MODEB_COLUMN Mode B 逐欄合成後合併寫入，定義在 modes/mode_b/mode_b_draw.h，預設 0。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
@@ -48,6 +49,14 @@ constexpr uint8_t panelRtna(int hz) { return hz == 119 ? 0x10 : hz == 100 ? 0x13
 static_assert(PERF_PANEL_HZ == 79 || PERF_PANEL_HZ == 100 || PERF_PANEL_HZ == 119,
               "PERF_PANEL_HZ 只支援 79、100、119");
 constexpr uint32_t LED_BLINK_MS = 20;
+
+// Mode B 方案 9 的 writeColumn：直接對 TFT 寫一段垂直像素（批次繪圖時改用 batch_gfx.h 的版本）。
+void writeColumn(Adafruit_ILI9341 &t, int16_t x, int16_t y, int16_t h, const uint16_t *colors) {
+  t.startWrite();
+  t.setAddrWindow(x, y, 1, h);
+  t.writePixels((uint16_t *)colors, h);
+  t.endWrite();
+}
 
 Adafruit_ILI9341 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 Screen<Adafruit_ILI9341> screen(tft, 0);  // 開機預設模式 0（bars）

@@ -12,7 +12,7 @@
 ## 畫面一致性
 
 - Python 的 `draw.py` 和韌體的 `<key>_draw.h` 要逐行對應，改一邊就要在同一次修改裡改另一邊。
-- 繪圖只用 `fillScreen`、`fillRect`、`drawFastHLine`、`drawFastVLine`、`drawPixel`，而且只用整數運算。浮點數計算放在 `compute.py` 或 `spec.py`。
+- 繪圖只用 `fillScreen`、`fillRect`、`drawFastHLine`、`drawFastVLine`、`drawPixel`、`writeColumn`（見 docs/DEVELOPMENT.md），而且只用整數運算。浮點數計算放在 `compute.py` 或 `spec.py`。
 - payload 長度必須固定，等於該模式 `spec.py` 的 `PAYLOAD_SIZE`，最多 200 位元組。
 
 ## 完成前

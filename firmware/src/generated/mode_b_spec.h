@@ -123,4 +123,7 @@ static const uint16_t AA_565[LAYERS][AA_LEVELS + 1] = {
     {0x0022, 0x1885, 0x30E9, 0x516C, 0x69D0, 0x8233, 0x9A97, 0xBAFB, 0xD35E}
 };
 
+constexpr uint8_t AA_ALPHA[AA_LEVELS + 1] = {0, 32, 64, 96, 128, 159, 191, 223, 255};
+constexpr int COLUMN_GAP = 16;
+
 }  // namespace mode_b

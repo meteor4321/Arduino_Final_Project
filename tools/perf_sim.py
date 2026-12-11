@@ -5,7 +5,8 @@
   - 每根柱子「第一個變色列到最後一個變色列」的範圍合計（dirty span 繪圖的寫入量）
   - 真正變色的像素數（理論下限）
   - 實作後的 dirty span 繪圖（pc/modes/bars/draw.py 的 DIRTY_SPAN=True）實際寫入量，並確認畫面和舊路徑逐像素相同
-另外模擬 mode_b（組員的多層音浪），統計每幀寫入像素、繪圖呼叫次數與真正變色的像素。
+另外模擬 mode_b（組員的多層音浪），統計每幀寫入像素、繪圖呼叫次數與真正變色的像素，
+比較現行與方案 9（逐欄合成）、反鋸齒開關，並掃描方案 9 的合併間隔 COLUMN_GAP。
 並換算成 SPI 傳輸時間。換算假設 SPI 沒有空檔、每次 fillRect 額外 10 µs，只能當相對比較；
 實機數字以韌體的除錯覆蓋層（見 docs/PERF_PLAN.md）為準。
 
@@ -26,6 +27,7 @@ from pc.modes.bars import draw as bars_draw  # noqa: E402
 from pc.modes.bars import spec  # noqa: E402
 from pc.modes.bars.compute import BarsMode  # noqa: E402
 from pc.modes.mode_b import draw as mode_b_draw  # noqa: E402
+from pc.modes.mode_b import spec as mode_b_spec  # noqa: E402
 from pc.modes.mode_b.compute import ModeB  # noqa: E402
 
 RATE = 48000
@@ -53,6 +55,8 @@ def synthetic_music(seconds=SECONDS, rate=RATE, seed=1):
 
 
 class CountingCanvas(Rgb565Canvas):
+    """統計每次繪圖呼叫寫入的像素數（fillRect、drawPixel、writeColumn 都算一次呼叫）。"""
+
     def __init__(self, np_):
         super().__init__(np_)
         self.px = self.calls = 0
@@ -62,37 +66,68 @@ class CountingCanvas(Rgb565Canvas):
         self.calls += 1
         super().fillRect(x, y, w, h, color)
 
+    def drawPixel(self, x, y, color):
+        self.px += 1
+        self.calls += 1
+        if 0 <= x < self.width and 0 <= y < self.height:
+            self.pixels[y, x] = color
+
+    def writeColumn(self, x, y, h, colors):
+        self.px += h
+        self.calls += 1
+        self.pixels[y:y + h, x] = colors
+
+
+def mode_b_run(samples, aa=False, column=False):
+    """用 Mode B 畫完整段合成音樂，回傳每幀的 (寫入像素, 呼叫次數, 真正變色像素)。"""
+    mode_b_draw.AA, mode_b_draw.COLUMN = aa, column
+    try:
+        canvas = CountingCanvas(np)
+        view = mode_b_draw.View()
+        mode_b_draw.begin(canvas, view)
+        mode = ModeB(np, RATE, 1)
+        window = AudioWindow(np, RATE, 1)
+        hop = config.HOP_SIZE
+        pos, now, dt = 0, 0.0, 1 / FPS
+        prev = canvas.pixels.copy()
+        rows = []
+        while pos + hop < len(samples):
+            now += dt
+            while pos + hop <= now * RATE and pos + hop < len(samples):
+                window.push(samples[pos:pos + hop, None])
+                pos += hop
+            mode.update(window, "new", dt)
+            canvas.px = canvas.calls = 0
+            mode_b_draw.draw(canvas, view, mode.payload())
+            diff = canvas.pixels != prev
+            prev = canvas.pixels.copy()
+            rows.append((canvas.px, canvas.calls, int(diff.sum())))
+    finally:
+        mode_b_draw.AA = mode_b_draw.COLUMN = False
+    return np.array(rows[60:])
+
 
 def mode_b_report(samples):
-    """模擬 mode_b：寬 1 像素的呼叫很多，時間主要花在每次呼叫的固定開銷。"""
-    canvas = CountingCanvas(np)
-    view = mode_b_draw.View()
-    mode_b_draw.begin(canvas, view)
-    mode = ModeB(np, RATE, 1)
-    window = AudioWindow(np, RATE, 1)
-    hop = config.HOP_SIZE
-    pos, now, dt = 0, 0.0, 1 / FPS
-    prev = canvas.pixels.copy()
-    rows = []
-    while pos + hop < len(samples):
-        now += dt
-        while pos + hop <= now * RATE and pos + hop < len(samples):
-            window.push(samples[pos:pos + hop, None])
-            pos += hop
-        mode.update(window, "new", dt)
-        canvas.px = canvas.calls = 0
-        mode_b_draw.draw(canvas, view, mode.payload())
-        diff = canvas.pixels != prev
-        prev = canvas.pixels.copy()
-        rows.append((canvas.px, canvas.calls, int(diff.sum())))
-    data = np.array(rows[60:])
-    px, calls, changed = data[:, 0], data[:, 1], data[:, 2]
-    print(f"mode_b：平均寫入 {px.mean():.0f} 像素、呼叫 {calls.mean():.0f} 次（p95 {np.percentile(calls, 95):.0f}），"
-          f"真正變色 {changed.mean():.0f} 像素")
-    for overhead_us in (5, 10):
-        for mhz in (20, 40):
-            ms = (px * 16 / (mhz * 1e6) + calls * overhead_us * 1e-6) * 1000
-            print(f"    每次呼叫 {overhead_us} µs、{mhz} MHz：平均 {np.mean(ms):.1f} ms，p95 {np.percentile(ms, 95):.1f} ms")
+    """模擬 mode_b：寬 1 像素的呼叫很多，時間主要花在每次呼叫的固定開銷。
+    比較現行與方案 9（逐欄合成）、反鋸齒開關，並掃描方案 9 的合併間隔 COLUMN_GAP。"""
+    def line(name, data):
+        px, calls = data[:, 0], data[:, 1]
+        ms = [(px * 16 / 40e6 + calls * us * 1e-6) * 1000 for us in (5, 10)]
+        print(f"  {name}：呼叫 {calls.mean():.0f} 次（p95 {np.percentile(calls, 95):.0f}）、寫入 {px.mean():.0f} 像素；"
+              f"40 MHz 每次呼叫 5／10 µs：{ms[0].mean():.1f}／{ms[1].mean():.1f} ms")
+
+    print("mode_b（真正變色約 %.0f 像素／幀）：" % mode_b_run(samples)[:, 2].mean())
+    for aa in (False, True):
+        tag = "反鋸齒開" if aa else "反鋸齒關"
+        line(f"現行，{tag}", mode_b_run(samples, aa=aa))
+        keep = mode_b_spec.COLUMN_GAP
+        try:
+            for gap in (0, 4, 8, 16, 32):
+                mode_b_spec.COLUMN_GAP = gap
+                mark = "（採用）" if gap == keep else ""
+                line(f"方案 9 G={gap}{mark}，{tag}", mode_b_run(samples, aa=aa, column=True))
+        finally:
+            mode_b_spec.COLUMN_GAP = keep
 
 
 def main():

@@ -2,7 +2,9 @@
 
 Rgb565Canvas 的方法名稱與行為和 Adafruit_GFX 相同（含邊界裁切）。模式的繪圖程式只能
 呼叫這裡有的方法，因為韌體也只保證有這幾個：fillScreen、fillRect、drawFastHLine、
-drawFastVLine、drawPixel。需要新的繪圖原語時，兩邊要一起加，並更新 host 測試的 MockGfx。
+drawFastVLine、drawPixel，以及 writeColumn（一次寫入一段垂直像素；韌體端是自由函式
+writeColumn(gfx, x, y, h, colors)，用 setAddrWindow＋writePixels 實作）。
+需要新的繪圖原語時，兩邊要一起加，並更新 host 測試的 MockGfx。
 韌體對應的色彩工具在 firmware/src/gfx_util.h。
 """
 
@@ -53,6 +55,11 @@ class Rgb565Canvas:
     def drawPixel(self, x, y, color):
         if 0 <= x < self.width and 0 <= y < self.height:
             self.pixels[y, x] = color
+
+    def writeColumn(self, x, y, h, colors):
+        """從 (x, y) 往下寫 h 個像素，顏色依序取自 colors（韌體：setAddrWindow＋writePixels）。"""
+        for n in range(h):
+            self.drawPixel(x, y + n, colors[n])
 
     def to_rgb888(self):
         """把 RGB565 擴展回 8 位元，作為面板顯示顏色的近似。"""

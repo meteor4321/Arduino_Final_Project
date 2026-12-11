@@ -3,12 +3,20 @@
 
 #include <stdint.h>
 #include "gfx_util.h"
+#include "generated/common_spec.h"
 #include "generated/mode_b_spec.h"
 
 // 反鋸齒（docs/PERF_PLAN.md 方案 8）：1＝座標用 1/8 像素，線段邊緣依覆蓋率和背景混色，預設 0。
 // 對應 Python 的 pc/modes/mode_b/draw.py 的 AA（python -m pc --aa）。
 #ifndef PERF_MODEB_AA
 #define PERF_MODEB_AA 0
+#endif
+
+// 逐欄合成（方案 9）：1＝每欄在記憶體合成舊幀與新幀，只把有變色的列用 writeColumn 一次寫入，預設 0。
+// 對應 Python 的 draw.py 的 COLUMN（python -m pc --column）。writeColumn 是自由函式，
+// 依 gfx 的型別在 batch_gfx.h、main.cpp、host_test/parity.cpp 各有實作。
+#ifndef PERF_MODEB_COLUMN
+#define PERF_MODEB_COLUMN 0
 #endif
 
 namespace mode_b {
@@ -199,6 +207,235 @@ void drawSpanAA(GFX &gfx, int x, int top8, int bottom8, int k) {
 }
 
 
+// 方案 9：線段在這一欄碰到的像素列 [first, last]；top、bottom 是兩端座標的最小、最大值
+static inline void columnRows(int top, int bottom, int &first, int &last) {
+
+#if PERF_MODEB_AA
+    first = top >> AA_BITS;
+    last = (bottom + (LINE_WIDTH << AA_BITS) - 1) >> AA_BITS;
+#else
+    first = top;
+    last = bottom + LINE_WIDTH - 1;
+#endif
+}
+
+
+// 方案 9：把 buf 的第 first～last 列（buf[0] 是第 start 列）填成 color，超出範圍的列略過
+static inline void fillRows(uint16_t *buf, int n, int start, int first, int last, uint16_t color) {
+
+    int a = maxY(first - start, 0);
+    int b = minY(last - start, n - 1);
+
+    for (int r = a; r <= b; r++) {
+        buf[r] = color;
+    }
+}
+
+
+// 方案 9：第 row 列以覆蓋率 coverage/8 和目前的下層顏色混色
+static inline void blendRow(uint16_t *buf, int n, int start, int row, int k, int coverage) {
+
+    int r = row - start;
+
+    if (r >= 0 && r < n) {
+        buf[r] = blend565(buf[r], WAVE_565[k], AA_ALPHA[coverage]);
+    }
+}
+
+
+// 方案 9：把一幀（座標 ys）的第 i 欄畫進 buf：背景、中心線，再由下往上疊三層
+static inline void paintColumn(
+    uint16_t *buf,
+    int n,
+    int start,
+    int16_t ys[LAYERS][SEGMENTS],
+    int i,
+    int j
+) {
+
+    if (start <= CENTER_Y && CENTER_Y < start + n) {
+        buf[CENTER_Y - start] = GRID_565;
+    }
+
+    for (int k = LAYERS - 1; k >= 0; k--) {
+
+        int top = minY(ys[k][j], ys[k][i]);
+        int bottom = maxY(ys[k][j], ys[k][i]);
+
+#if PERF_MODEB_AA
+
+        int bottom8 = bottom + (LINE_WIDTH << AA_BITS);
+
+        int first = top >> AA_BITS;
+        int topFrac = top & (AA_LEVELS - 1);
+
+        int last = bottom8 >> AA_BITS;
+        int bottomFrac = bottom8 & (AA_LEVELS - 1);
+
+        int fullTop = first;
+
+        if (topFrac > 0) {
+            blendRow(buf, n, start, first, k, AA_LEVELS - topFrac);
+            fullTop = first + 1;
+        }
+
+        fillRows(buf, n, start, fullTop, last - 1, WAVE_565[k]);
+
+        if (bottomFrac > 0) {
+            blendRow(buf, n, start, last, k, bottomFrac);
+        }
+
+#else
+
+        fillRows(
+            buf,
+            n,
+            start,
+            top,
+            bottom + LINE_WIDTH - 1,
+            WAVE_565[k]
+        );
+
+#endif
+    }
+}
+
+
+// 方案 9：重畫第 i 欄，只寫舊幀與新幀顏色不同的列
+template <class GFX>
+void drawColumn(
+    GFX &gfx,
+    View &view,
+    int16_t current[LAYERS][SEGMENTS],
+    int i,
+    int j,
+    int x
+) {
+
+    // 1. 舊、新線段在這一欄碰到的列區間（依開頭排序）
+    int spanFirst[2 * LAYERS];
+    int spanLast[2 * LAYERS];
+    int spanCount = 0;
+
+    for (int k = 0; k < LAYERS; k++) {
+
+        if (view.valid) {
+            columnRows(
+                minY(view.prev[k][j], view.prev[k][i]),
+                maxY(view.prev[k][j], view.prev[k][i]),
+                spanFirst[spanCount],
+                spanLast[spanCount]
+            );
+            spanCount++;
+        }
+
+        columnRows(
+            minY(current[k][j], current[k][i]),
+            maxY(current[k][j], current[k][i]),
+            spanFirst[spanCount],
+            spanLast[spanCount]
+        );
+        spanCount++;
+    }
+
+    for (int a = 1; a < spanCount; a++) {
+
+        int f = spanFirst[a];
+        int l = spanLast[a];
+        int b = a - 1;
+
+        while (b >= 0 && (spanFirst[b] > f || (spanFirst[b] == f && spanLast[b] > l))) {
+            spanFirst[b + 1] = spanFirst[b];
+            spanLast[b + 1] = spanLast[b];
+            b--;
+        }
+
+        spanFirst[b + 1] = f;
+        spanLast[b + 1] = l;
+    }
+
+    // 2. 間隔不超過 COLUMN_GAP 的區間合併成一組
+    int groupFirst[2 * LAYERS];
+    int groupLast[2 * LAYERS];
+    int groupCount = 0;
+
+    for (int s = 0; s < spanCount; s++) {
+
+        if (groupCount > 0 && spanFirst[s] <= groupLast[groupCount - 1] + 1 + COLUMN_GAP) {
+            groupLast[groupCount - 1] = maxY(groupLast[groupCount - 1], spanLast[s]);
+        } else {
+            groupFirst[groupCount] = spanFirst[s];
+            groupLast[groupCount] = spanLast[s];
+            groupCount++;
+        }
+    }
+
+    // 3. 每組分別合成舊、新顏色，有變色的列（間隔不超過 COLUMN_GAP 的合併）一次寫入
+    static uint16_t newBuf[SCREEN_H];
+    static uint16_t oldBuf[SCREEN_H];
+
+    for (int g = 0; g < groupCount; g++) {
+
+        int start = groupFirst[g];
+        int n = groupLast[g] - start + 1;
+
+        for (int r = 0; r < n; r++) {
+            newBuf[r] = BG_565;
+        }
+        paintColumn(newBuf, n, start, current, i, j);
+
+        // 剛 begin() 時畫面只有背景與中心線，舊幀不疊任何音浪
+        for (int r = 0; r < n; r++) {
+            oldBuf[r] = BG_565;
+        }
+
+        if (view.valid) {
+            paintColumn(oldBuf, n, start, view.prev, i, j);
+        } else if (start <= CENTER_Y && CENTER_Y < start + n) {
+            oldBuf[CENTER_Y - start] = GRID_565;
+        }
+
+        int runStart = -1;
+        int runEnd = -1;
+
+        for (int r = 0; r < n; r++) {
+
+            if (oldBuf[r] == newBuf[r]) {
+                continue;
+            }
+
+            if (runStart >= 0 && r - runEnd - 1 <= COLUMN_GAP) {
+                runEnd = r;
+                continue;
+            }
+
+            if (runStart >= 0) {
+                writeColumn(
+                    gfx,
+                    x,
+                    start + runStart,
+                    runEnd - runStart + 1,
+                    newBuf + runStart
+                );
+            }
+
+            runStart = r;
+            runEnd = r;
+        }
+
+        if (runStart >= 0) {
+            writeColumn(
+                gfx,
+                x,
+                start + runStart,
+                runEnd - runStart + 1,
+                newBuf + runStart
+            );
+        }
+    }
+}
+
+
 // 繪製三層流動音浪
 template <class GFX>
 void draw(
@@ -256,6 +493,11 @@ void draw(
         if (!changed) {
             continue;
         }
+
+#if PERF_MODEB_COLUMN
+        drawColumn(gfx, view, current, i, j, x);
+        continue;
+#endif
 
         // 清除上一幀的音浪
         if (view.valid) {
