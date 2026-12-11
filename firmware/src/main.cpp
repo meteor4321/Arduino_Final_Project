@@ -13,6 +13,9 @@
 //   PERF_PANEL_HZ     面板掃描頻率（ILI9341 的 FRMCTR1），預設 79（Adafruit 初始化值），可設 100 或 119。
 //   PERF_MODEB_AA     Mode B 反鋸齒，定義在 modes/mode_b/mode_b_draw.h，預設 0。
 //   PERF_MODEB_COLUMN Mode B 逐欄合成後合併寫入，定義在 modes/mode_b/mode_b_draw.h，預設 0。
+//
+// ThingSpeak 除錯上傳（thingspeak_debug.h）：有 thingspeak_config.h 且 TS_ENABLE 為 1 時，
+// 每 15 秒以上把幀率、繪圖耗時、CRC 錯誤、模式、heap、RSSI 傳到 ThingSpeak；網路在另一核心處理。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
@@ -22,6 +25,7 @@
 #include "modes/modes.h"
 #include "protocol.h"
 #include "batch_gfx.h"
+#include "thingspeak_debug.h"
 
 constexpr int PIN_LED = 2;
 // 預設值採用 2026-12-11 現場測試後選定的組合（40 MHz；bars dirty span 與 Mode B 批次繪圖已固定採用），
@@ -239,6 +243,7 @@ void setup() {
   tft.setRotation(TFT_ROTATION);
   showStandby();
   sendModeReport();
+  tsBegin();
 }
 
 void loop() {
@@ -252,6 +257,7 @@ void loop() {
   while (Serial.available() > 0) {
     if (reader.feed((uint8_t)Serial.read())) {
       perf.rx++;
+      tsFrameReceived();
       latestMode = reader.mode;
       latestLen = reader.payloadLen;
       memcpy(latest, reader.payload, latestLen);
@@ -278,7 +284,9 @@ void loop() {
     }
     uint32_t drawStartUs = micros();
     drawFrame(latestMode, latest, latestLen);
-    perfFrameDrawn(drawStartUs, micros());
+    uint32_t drawEndUs = micros();
+    perfFrameDrawn(drawStartUs, drawEndUs);
+    tsFrameDrawn(drawEndUs - drawStartUs);
     lastFrameMs = now;
   } else if (!standby && now - lastFrameMs > SIGNAL_TIMEOUT_MS) {
     showStandby();
@@ -286,4 +294,5 @@ void loop() {
   if (standby && Serial.available() == 0) standbyBreathe(now);
   perfDrawOverlay(now);
   if (now - lastReportMs >= MODE_REPORT_INTERVAL_MS) sendModeReport();
+  tsTick(now, screen.mode, standby, reader.crcErrors);
 }

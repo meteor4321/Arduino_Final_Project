@@ -68,14 +68,24 @@ python tools/check.py             # 開發檢查，push 前必跑
 `platformio.ini` 除了預設的 `nodemcu-32s`，還有 `perf5_panel119`（面板 119 Hz）、`perf8_modeb_aa`（Mode B 反鋸齒，電腦端要加 `--aa`）、`perf9_modeb_column`／`perf9b_modeb_column_aa`（Mode B 逐欄合成；2026-12-11 起已是預設，後者另加反鋸齒，電腦端要加 `--aa`）（較早的 `perf0`～`perf4` 已測試完並套用為預設，2026-12-11 移除）。在 VS Code 左側點 PlatformIO 圖示，展開要測的環境，點 Upload 即可燒入。這些環境會在螢幕最上方顯示一行除錯覆蓋層（`fps`、`rx`、`drw`、`gap`、`spi`），待機畫面最下面也會顯示 SPI 時脈。測試時電腦端可加兩個參數：
 
 ```powershell
-python -m pc --serial COM5 --debug           # 讓 TFT 顯示除錯覆蓋層（任何環境都可以），並每秒印出實際送出幀數
-python -m pc --serial COM5 --debug --no-paced   # 改回由預覽視窗計時送封包（預設已是獨立執行緒的固定節奏）
-python -m pc --serial COM5 --debug --refresh-ms 16 --hop 512   # 改回舊的送幀頻率（預設已是 10 ms、256，每秒約 100 幀）
+python -m pc --serial COM9 --debug           # 讓 TFT 顯示除錯覆蓋層（任何環境都可以），並每秒印出實際送出幀數
+python -m pc --serial COM9 --debug --no-paced   # 改回由預覽視窗計時送封包（預設已是獨立執行緒的固定節奏）
+python -m pc --serial COM9 --debug --refresh-ms 16 --hop 512   # 改回舊的送幀頻率（預設已是 10 ms、256，每秒約 100 幀）
 ```
 
 各環境的內容、欄位意義與測試步驟見 [docs/PERF_PLAN.md](docs/PERF_PLAN.md)。
 
 螢幕已在實機上確認能顯示。第一次燒錄時，用開機的紅綠藍自檢確認色序，再確認柱狀圖方向（低頻在左、柱子由下往上）和電腦預覽一致。開機與待機畫面的內容見 [docs/TFT_WIRING.md](docs/TFT_WIRING.md)。
+
+#### ThingSpeak 除錯數據上傳（選用）
+
+韌體可以透過 WiFi，每 15 秒以上把幀率、每幀繪圖耗時、收幀數、CRC 錯誤數、目前模式、剩餘 heap 與 WiFi 訊號強度上傳到 ThingSpeak。連線與上傳在 ESP32 的另一個核心處理，不會卡住繪圖。使用 ESP32 Arduino 核心內建的 `WiFi`、`HTTPClient`，不需要新增 `lib_deps`。
+
+1. 把 `firmware/src/thingspeak_config.example.h` 複製成同一資料夾的 `thingspeak_config.h`。
+2. 填入 WiFi SSID／密碼、Channel ID、Write API Key，依需要調整上傳間隔（不可小於 15000 毫秒）與各數據對應的 field 編號（0＝不上傳）。
+3. 照常 Build、Upload，任何環境（含 perf*）都適用。
+
+`thingspeak_config.h` 已列在 `.gitignore`，不會被 commit。沒有這個檔案或 `TS_ENABLE` 設為 0 時，整個模組不會編譯進韌體。開啟 WiFi 後 3.3 V 的瞬間耗電會變大，若出現重開機或螢幕閃爍，先檢查供電。
 
 ## 開發與驗收
 
@@ -105,6 +115,7 @@ Arduino_Final_Project/
 │   │   ├── protocol.h          封包解析
 │   │   ├── gfx_util.h          色彩工具
 │   │   ├── batch_gfx.h         Mode B 批次繪圖轉接層（幀率測試方案 6）
+│   │   ├── thingspeak_debug.*  ThingSpeak 除錯數據上傳（選用，設定範本 thingspeak_config.example.h）
 │   │   ├── modes/
 │   │   │   ├── modes.h         模式分派
 │   │   │   ├── bars/           柱狀頻譜的韌體繪圖（Alex）

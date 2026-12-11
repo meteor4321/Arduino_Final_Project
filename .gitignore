@@ -16,3 +16,6 @@ archive/
 # PlatformIO
 .pio/
 .vscode/
+
+# ThingSpeak 設定（含 WiFi 密碼與 Write API Key），從 thingspeak_config.example.h 複製後自行填寫
+firmware/src/thingspeak_config.h
