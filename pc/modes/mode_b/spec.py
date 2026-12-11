@@ -7,7 +7,10 @@
     y = CENTER_Y − clip(wave_k(x) · amp_k, −AMPLITUDE, AMPLITUDE)
 
 其中 f_k = 1.5 + 0.5k、env(x) = sin(πx)^0.8、x = i / (SEGMENTS − 1)，p 在 0～4π 循環。
-浮點只用在這裡預先算好的表格（正弦表、包絡表、相位常數），每幀的繪圖只用整數。
+浮點只用在這裡預先算好的表格（正弦表、包絡表、相位常數、反鋸齒色表），每幀的繪圖只用整數。
+
+反鋸齒（PERF_MODEB_AA／draw.AA）：Y 座標改用 1/8 像素的定點數（wave_y8），線段上下邊緣的像素
+依覆蓋率（8 階）和背景色混色，色表 AA_565 在這裡預先算好。
 """
 
 import math
@@ -58,6 +61,22 @@ WAVE_565 = tuple(
     for c in cfg.WAVE_COLORS
 )
 
+# 反鋸齒：Y 座標的小數位元數（3 ＝ 1/8 像素）與覆蓋率階數
+AA_BITS = 3
+AA_LEVELS = 1 << AA_BITS
+
+# AA_565[k][c]：第 k 層顏色以 c/8 的覆蓋率和背景混色（c＝0 是背景，c＝8 是原色）
+AA_565 = tuple(
+    tuple(
+        rgb565(tuple(
+            bg + (fg - bg) * c / AA_LEVELS
+            for bg, fg in zip(cfg.BACKGROUND_RGB, color)
+        ))
+        for c in range(AA_LEVELS + 1)
+    )
+    for color in cfg.WAVE_COLORS
+)
+
 
 def encode_payload(phase, amplitudes):
     """phase：弧度（0～4π 循環）；amplitudes：每層振幅（像素）。"""
@@ -102,8 +121,8 @@ def sin_q14(angle):
     return SIN_TABLE[((angle + 32) >> 6) & (SIN_SIZE - 1)]
 
 
-def wave_y(phase, amp, k, i):
-    """第 k 層音浪在第 i 個像素的 Y 座標。phase、amp 是 payload 解出的整數。"""
+def wave_offset(phase, amp, k, i, frac_bits):
+    """第 k 層音浪在第 i 個像素離中心線的位移，單位 1/2^frac_bits 像素（向上為正）。"""
 
     a1 = (
         ((3 + k) * i * 32768 + (SEGMENTS - 1) // 2) // (SEGMENTS - 1)
@@ -123,12 +142,24 @@ def wave_y(phase, amp, k, i):
     # 波形 × 包絡，Q14
     w = round_shift(s * ENV_TABLE[i], 16)
 
-    # 位移（像素）：Q14 × 振幅（1/256 像素）
-    offset = round_shift(w * amp, 22)
+    # 位移：Q14 × 振幅（1/256 像素）
+    offset = round_shift(w * amp, 22 - frac_bits)
 
-    offset = min(max(offset, -AMPLITUDE), AMPLITUDE)
+    limit = AMPLITUDE << frac_bits
 
-    return CENTER_Y - offset
+    return min(max(offset, -limit), limit)
+
+
+def wave_y(phase, amp, k, i):
+    """第 k 層音浪在第 i 個像素的 Y 座標（整數像素）。phase、amp 是 payload 解出的整數。"""
+
+    return CENTER_Y - wave_offset(phase, amp, k, i, 0)
+
+
+def wave_y8(phase, amp, k, i):
+    """反鋸齒用：Y 座標，單位 1/8 像素。"""
+
+    return (CENTER_Y << AA_BITS) - wave_offset(phase, amp, k, i, AA_BITS)
 
 
 def header_text():
@@ -143,6 +174,11 @@ def header_text():
         for n in range(0, len(values), per_line):
             lines.append("    " + ", ".join(str(v) for v in values[n:n + per_line]) + ",")
         return "\n".join(lines)
+
+    aa_rows = ",\n".join(
+        "    {" + ", ".join(f"0x{c:04X}" for c in row) + "}"
+        for row in AA_565
+    )
 
     phase1 = ", ".join(str(v) for v in PHASE1)
     phase2 = ", ".join(str(v) for v in PHASE2)
@@ -177,6 +213,13 @@ constexpr uint16_t GRID_565 = 0x{GRID_565:04X};
 
 constexpr uint16_t WAVE_565[LAYERS] = {{
     {colors}
+}};
+
+constexpr int AA_BITS = {AA_BITS};
+constexpr int AA_LEVELS = {AA_LEVELS};
+
+static const uint16_t AA_565[LAYERS][AA_LEVELS + 1] = {{
+{aa_rows}
 }};
 
 }}  // namespace mode_b

@@ -7,6 +7,7 @@
     python -m pc --serial COM5 --debug  每秒在終端機印出實際送出幀數與 write 失敗次數，並讓 TFT 顯示除錯覆蓋層
     python -m pc --serial COM5 --paced  計算與送封包改用獨立執行緒的固定節奏（方案 5，選用）
     python -m pc --serial COM5 --paced --refresh-ms 10 --hop 256   提高送幀頻率（測試用，見 docs/PERF_PLAN.md）
+    python -m pc --aa                Mode B 預覽開啟反鋸齒（燒 perf8_modeb_aa 時加上，預覽才和 TFT 一致）
 
 沒有接 ESP32 時，在預覽視窗按空白鍵模擬實體按鈕。
 """
@@ -127,6 +128,8 @@ def parse_args(argv=None):
                         help="計算與送封包改在獨立執行緒以固定節奏執行，預覽降到約每秒 30 次")
     parser.add_argument("--refresh-ms", type=int, metavar="N",
                         help=f"送幀間隔（毫秒），覆寫 REFRESH_MS（預設 {config.REFRESH_MS}）；小於 16 時建議加 --paced")
+    parser.add_argument("--aa", action="store_true",
+                        help="Mode B 預覽開啟反鋸齒，對應韌體的 PERF_MODEB_AA（perf8_modeb_aa）")
     parser.add_argument("--hop", type=int, metavar="N",
                         help=f"每批新音訊的樣本數，覆寫 HOP_SIZE（預設 {config.HOP_SIZE}），例如 256")
     args = parser.parse_args(argv)
@@ -149,6 +152,9 @@ def apply_overrides(args):
             print("提醒：--refresh-ms 小於 16 時，Windows 上 Tk 的計時精度不夠，建議加上 --paced。")
     if args.hop is not None:
         config.HOP_SIZE = args.hop
+    if args.aa:
+        from .modes.mode_b import draw as mode_b_draw
+        mode_b_draw.AA = True
 
 
 def main(argv=None):

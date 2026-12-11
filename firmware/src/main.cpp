@@ -15,6 +15,7 @@
 //   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 1。
 //   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
 //   PERF_PANEL_HZ     面板掃描頻率（ILI9341 的 FRMCTR1），預設 79（Adafruit 初始化值），可設 100 或 119。
+//   PERF_MODEB_AA     Mode B 反鋸齒，定義在 modes/mode_b/mode_b_draw.h，預設 0。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>

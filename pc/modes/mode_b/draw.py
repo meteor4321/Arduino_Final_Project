@@ -1,7 +1,13 @@
+"""Mode B：多層流動音浪繪圖。與 firmware/src/modes/mode_b/mode_b_draw.h 逐行對應。
 
-"""Mode B：多層流動音浪繪圖。"""
+AA（對應韌體的 PERF_MODEB_AA）為 True 時開啟反鋸齒：座標用 1/8 像素，線段上下邊緣的像素
+依覆蓋率和背景混色（drawPixel），完整覆蓋的中段照舊用 fillRect。層交錯處只和背景混色，
+可能有輕微暗邊。電腦端用 python -m pc --aa 開啟，要和燒錄的韌體設定一致預覽才會相同。
+"""
 
 from . import spec
+
+AA = False
 
 
 class View:
@@ -11,9 +17,12 @@ class View:
 
     def reset(self):
 
+        # 反鋸齒時記錄 1/8 像素座標，否則記錄整數像素座標
+        center = spec.CENTER_Y << spec.AA_BITS if AA else spec.CENTER_Y
+
         self.prev = [
             [
-                spec.CENTER_Y
+                center
                 for _ in range(spec.SEGMENTS)
             ]
             for _ in range(spec.LAYERS)
@@ -36,18 +45,70 @@ def begin(gfx, view):
     view.reset()
 
 
+# 反鋸齒：畫一段 [top8, bottom8)（1/8 像素）的線段，邊緣像素依覆蓋率混色
+def draw_span_aa(gfx, x, top8, bottom8, k):
+
+    top = top8 >> spec.AA_BITS
+    top_frac = top8 & (spec.AA_LEVELS - 1)
+
+    bottom = bottom8 >> spec.AA_BITS
+    bottom_frac = bottom8 & (spec.AA_LEVELS - 1)
+
+    full_top = top
+
+    # 上緣：覆蓋率 AA_LEVELS - top_frac
+    if top_frac > 0:
+
+        gfx.drawPixel(
+            x,
+            top,
+            spec.AA_565[k][spec.AA_LEVELS - top_frac]
+        )
+
+        full_top = top + 1
+
+    # 完整覆蓋的中段
+    if bottom > full_top:
+
+        gfx.fillRect(
+            x,
+            full_top,
+            spec.SUB_STEP,
+            bottom - full_top,
+            spec.WAVE_565[k]
+        )
+
+    # 下緣：覆蓋率 bottom_frac
+    if bottom_frac > 0:
+
+        gfx.drawPixel(
+            x,
+            bottom,
+            spec.AA_565[k][bottom_frac]
+        )
+
+
 def draw(gfx, view, payload):
 
     phase, amps = spec.decode_payload(payload)
 
     # 依相位與振幅逐像素計算三層音浪的座標
-    current = [
-        [
-            spec.wave_y(phase, amps[k], k, i)
-            for i in range(spec.SEGMENTS)
+    if AA:
+        current = [
+            [
+                spec.wave_y8(phase, amps[k], k, i)
+                for i in range(spec.SEGMENTS)
+            ]
+            for k in range(spec.LAYERS)
         ]
-        for k in range(spec.LAYERS)
-    ]
+    else:
+        current = [
+            [
+                spec.wave_y(phase, amps[k], k, i)
+                for i in range(spec.SEGMENTS)
+            ]
+            for k in range(spec.LAYERS)
+        ]
 
     for i in range(spec.SEGMENTS):
 
@@ -83,13 +144,26 @@ def draw(gfx, view, payload):
                     view.prev[k][i]
                 )
 
-                gfx.fillRect(
-                    x,
-                    top,
-                    spec.SUB_STEP,
-                    bottom - top + spec.LINE_WIDTH,
-                    spec.BG_565
-                )
+                if AA:
+                    # 涵蓋線段碰到的每一個像素（包含邊緣的混色像素）
+                    first = top >> spec.AA_BITS
+                    last = (bottom + (spec.LINE_WIDTH << spec.AA_BITS) - 1) >> spec.AA_BITS
+
+                    gfx.fillRect(
+                        x,
+                        first,
+                        spec.SUB_STEP,
+                        last - first + 1,
+                        spec.BG_565
+                    )
+                else:
+                    gfx.fillRect(
+                        x,
+                        top,
+                        spec.SUB_STEP,
+                        bottom - top + spec.LINE_WIDTH,
+                        spec.BG_565
+                    )
 
         # 恢復中心線
         gfx.drawFastHLine(
@@ -112,13 +186,22 @@ def draw(gfx, view, payload):
                 current[k][i]
             )
 
-            gfx.fillRect(
-                x,
-                top,
-                spec.SUB_STEP,
-                bottom - top + spec.LINE_WIDTH,
-                spec.WAVE_565[k]
-            )
+            if AA:
+                draw_span_aa(
+                    gfx,
+                    x,
+                    top,
+                    bottom + (spec.LINE_WIDTH << spec.AA_BITS),
+                    k
+                )
+            else:
+                gfx.fillRect(
+                    x,
+                    top,
+                    spec.SUB_STEP,
+                    bottom - top + spec.LINE_WIDTH,
+                    spec.WAVE_565[k]
+                )
 
     view.prev = current
     view.valid = True

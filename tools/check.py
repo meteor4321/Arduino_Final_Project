@@ -4,7 +4,8 @@
 2. 封包編碼、解碼與重新同步
 3. 每個模式都能計算、編碼並畫出 payload，長度符合登錄的 PAYLOAD_SIZE
 4. 若電腦上有 g++：編譯 firmware/host_test/parity.cpp，與 Python 預覽逐像素比對
-   （bars 的 dirty span 新路徑、PERF_DIRTY_SPAN=0 舊路徑、Mode B 批次繪圖轉接層各編一次）
+   （bars 的 dirty span 新路徑、PERF_DIRTY_SPAN=0 舊路徑、Mode B 批次繪圖轉接層、Mode B 反鋸齒各編一次；
+     反鋸齒另外用 Python 的 mode_b draw.AA＝True 重跑一次模擬）
    （含模式切換、雜訊位元組、CRC 錯誤與非目前模式的幀）
 """
 
@@ -23,6 +24,7 @@ from pc import config, protocol  # noqa: E402
 from pc.gen_headers import stale_files  # noqa: E402
 from pc.main import App  # noqa: E402
 from pc.modes import MODES  # noqa: E402
+from pc.modes.mode_b import draw as mode_b_draw  # noqa: E402
 
 failures = []
 
@@ -136,16 +138,12 @@ def check_modes(shots):
     check("模擬流程有畫面輸出", len(shots) > 600, str(len(shots)))
 
 
-def check_parity(stream, switches, shots):
+def check_parity(stream, switches, shots, variants):
     compiler = shutil.which("g++") or shutil.which("clang++")
     if compiler is None:
         print("略過  韌體逐像素比對（找不到 g++／clang++）")
         return
-    # 韌體預設路徑之外，再用舊的整根重畫路徑（PERF_DIRTY_SPAN=0）與 Mode B 批次繪圖轉接層
-    # （PARITY_MODEB_BATCH=1）各編一次，全部都要和 Python 預覽一致。
-    for name, flags in (("韌體與 Python 預覽逐像素一致", []),
-                        ("韌體舊繪圖路徑（PERF_DIRTY_SPAN=0）與 Python 預覽逐像素一致", ["-DPERF_DIRTY_SPAN=0"]),
-                        ("Mode B 批次繪圖轉接層與 Python 預覽逐像素一致", ["-DPARITY_MODEB_BATCH=1"])):
+    for name, flags in variants:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             exe = tmp / "parity.exe"
@@ -174,7 +172,23 @@ def main():
     check_protocol()
     stream, switches, shots = simulate()
     check_modes(shots)
-    check_parity(stream, switches, shots)
+    # 韌體預設路徑之外，再用舊的整根重畫路徑（PERF_DIRTY_SPAN=0）與 Mode B 批次繪圖轉接層
+    # （PARITY_MODEB_BATCH=1）各編一次，全部都要和 Python 預覽一致。
+    check_parity(stream, switches, shots, (
+        ("韌體與 Python 預覽逐像素一致", []),
+        ("韌體舊繪圖路徑（PERF_DIRTY_SPAN=0）與 Python 預覽逐像素一致", ["-DPERF_DIRTY_SPAN=0"]),
+        ("Mode B 批次繪圖轉接層與 Python 預覽逐像素一致", ["-DPARITY_MODEB_BATCH=1"]),
+    ))
+    # Mode B 反鋸齒：Python 用 draw.AA＝True 重跑模擬，韌體用 PERF_MODEB_AA=1（也搭配批次繪圖）。
+    mode_b_draw.AA = True
+    try:
+        stream, switches, shots = simulate()
+    finally:
+        mode_b_draw.AA = False
+    check_parity(stream, switches, shots, (
+        ("Mode B 反鋸齒（PERF_MODEB_AA=1）與 Python 預覽逐像素一致", ["-DPERF_MODEB_AA=1"]),
+        ("Mode B 反鋸齒＋批次繪圖與 Python 預覽逐像素一致", ["-DPERF_MODEB_AA=1", "-DPARITY_MODEB_BATCH=1"]),
+    ))
     print("\n全部通過。" if not failures else f"\n{len(failures)} 項失敗。")
     return 1 if failures else 0
 
