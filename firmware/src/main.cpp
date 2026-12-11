@@ -9,9 +9,9 @@
 // 每收到一個 CRC 正確的幀（不論模式），板載 LED（GPIO2）閃一下。
 //
 // 幀率測試用的編譯旗標（platformio.ini 的 perf* 環境設定，說明見 docs/PERF_PLAN.md）：
-//   PERF_SPI_HZ   SPI 時脈，預設 20 MHz。
+//   PERF_SPI_HZ   SPI 時脈，預設 40 MHz。
 //   PERF_OVERLAY  1＝在螢幕最上方顯示除錯覆蓋層（fps、rx、drw、gap、spi），預設 0。
-//   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 0。
+//   PERF_MODEB_BATCH  1＝Mode B 整幀包成一次 SPI 交易（batch_gfx.h），預設 1。
 //   PERF_DIRTY_SPAN   bars 只重畫變色範圍，定義在 modes/bars/bars_draw.h，預設 1。
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
@@ -24,16 +24,17 @@
 #include "batch_gfx.h"
 
 constexpr int PIN_LED = 2;
-// SPI 時脈：預設 20 MHz（杜邦線接線時 40 MHz 容易出錯）。幀率測試用的 PlatformIO 環境
-// （platformio.ini 的 perf*）會用 -D PERF_SPI_HZ=... 覆寫，見 docs/PERF_PLAN.md。
+// 預設值採用 2026-12-11 現場測試後選定的組合（40 MHz、bars dirty span、Mode B 批次繪圖），
+// 見 docs/PERF_PLAN.md。40 MHz 若出現雜點或錯位，改成 26666666 或 20000000。
+// 幀率測試用的 PlatformIO 環境（platformio.ini 的 perf*）會用 -D 覆寫這些值。
 #ifndef PERF_SPI_HZ
-#define PERF_SPI_HZ 20000000
+#define PERF_SPI_HZ 40000000
 #endif
 #ifndef PERF_OVERLAY
 #define PERF_OVERLAY 0
 #endif
 #ifndef PERF_MODEB_BATCH
-#define PERF_MODEB_BATCH 0
+#define PERF_MODEB_BATCH 1
 #endif
 constexpr uint32_t LED_BLINK_MS = 20;
 
