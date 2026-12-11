@@ -26,40 +26,59 @@ struct View {
 };
 
 
-// 將封包數值轉換為螢幕 Y 座標
-static inline int16_t valueY(uint8_t value) {
+// 四捨五入的右移；負數先取絕對值，和 Python 的 spec.round_shift 一致
+static inline int32_t roundShift(int32_t value, int bits) {
 
-    return CENTER_Y + AMPLITUDE
-        - ((int32_t)value * AMPLITUDE * 2
-        + 127) / 255;
+    int32_t half = (int32_t)1 << (bits - 1);
+
+    if (value >= 0) {
+        return (value + half) >> bits;
+    }
+
+    return -((-value + half) >> bits);
 }
 
 
-// 線性插值，增加音浪繪圖點數
-static inline int16_t segmentY(
-    const uint8_t *payload,
-    int layer,
+// angle：0～65535（一圈），回傳 Q14 正弦值
+static inline int32_t sinQ14(uint32_t angle) {
+
+    return SIN_TABLE[((angle + 32) >> 6) & (SIN_SIZE - 1)];
+}
+
+
+// 第 k 層音浪在第 i 個像素的 Y 座標（公式見 pc/modes/mode_b/spec.py）
+static inline int16_t waveY(
+    uint32_t phase,
+    int32_t amp,
+    int k,
     int i
 ) {
 
-    int offset = layer * POINT_COUNT;
+    uint32_t a1 = (
+        ((uint32_t)(3 + k) * i * 32768 + (SEGMENTS - 1) / 2) / (SEGMENTS - 1)
+        + 2 * phase
+        + PHASE1[k]
+    ) & 0xFFFF;
 
-    int j = i / SUB_COUNT;
+    uint32_t a2 = (
+        ((uint32_t)i * 131072 + (SEGMENTS - 1) / 2) / (SEGMENTS - 1)
+        - phase
+        + PHASE2[k]
+    ) & 0xFFFF;
 
-    int remainder = i % SUB_COUNT;
+    // 4 × 波形，Q14
+    int32_t s = 3 * sinQ14(a1) + sinQ14(a2);
 
-    int j1 = (j + 1 < POINT_COUNT)
-        ? j + 1 : POINT_COUNT - 1;
+    // 波形 × 包絡，Q14
+    int32_t w = roundShift(s * (int32_t)ENV_TABLE[i], 16);
 
-    int y0 = valueY(payload[offset + j]);
+    // 位移（像素）：Q14 × 振幅（1/256 像素）
+    int32_t offset = roundShift(w * amp, 22);
 
-    int y1 = valueY(payload[offset + j1]);
+    if (offset > AMPLITUDE) offset = AMPLITUDE;
+    if (offset < -AMPLITUDE) offset = -AMPLITUDE;
 
-    return (
-        y0 * (SUB_COUNT - remainder)
-        + y1 * remainder
-        + SUB_COUNT / 2
-    ) / SUB_COUNT;
+    return CENTER_Y - offset;
 }
 
 
@@ -100,15 +119,23 @@ void draw(
     const uint8_t *payload
 ) {
 
+    uint32_t phase = payload[0] | ((uint32_t)payload[1] << 8);
+
+    int32_t amps[LAYERS];
+
+    for (int k = 0; k < LAYERS; k++) {
+        amps[k] = payload[2 + 2 * k] | ((int32_t)payload[3 + 2 * k] << 8);
+    }
+
     int16_t current[LAYERS][SEGMENTS];
 
-    // 計算目前音浪的座標
+    // 依相位與振幅逐像素計算三層音浪的座標
     for (int k = 0; k < LAYERS; k++) {
 
         for (int i = 0; i < SEGMENTS; i++) {
 
-            current[k][i] = segmentY(
-                payload, k, i
+            current[k][i] = waveY(
+                phase, amps[k], k, i
             );
         }
     }

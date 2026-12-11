@@ -9,6 +9,7 @@
 - 改採 Windows 播放音樂，由 AudioShare 送到手機外放，Python 在電腦擷取同一份音訊。操作步驟、頻譜格式和 TFT 候選接線已記在 [README.md](../README.md)。
 - 2026-12-10：整合組員 PR #1（Mode B 多層流動音浪、ILI9341 驅動）到分支 `alex/integrate-ili9341-perf`。實機目測幀率只有個位數，原因是 PR #1 的 SPI 只有 4 MHz；已改回 20 MHz，並實作幀率改善方案 1～6 與對應的 PlatformIO 測試環境，見 [PERF_PLAN.md](PERF_PLAN.md)。
 - 2026-12-11：現場測試 `perf0`～`perf4`，畫面都正常、40 MHz 沒有雜點。fps 從 10（4 MHz）提高到約 56～62，每幀繪圖時間從約 89 ms 降到約 5～6 ms，幀率已達電腦端送出頻率（約 60）。全部方案採用為預設（40 MHz、bars dirty span、Mode B 批次繪圖），實測數據見 [PERF_PLAN.md](PERF_PLAN.md)。
+- 2026-12-11：新增 `--debug` 在任何環境叫出覆蓋層、`--refresh-ms`／`--hop` 與 `perf5_panel119`（突破 60 幀的測試選項）；Mode B 改成參數化傳送（perf7，經組員同意），封包從 150 B 降到 14 B。
 
 ## 目前狀態
 

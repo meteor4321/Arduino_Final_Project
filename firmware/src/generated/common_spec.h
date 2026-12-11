@@ -29,4 +29,4 @@ constexpr int MAX_PAYLOAD = 200;
 constexpr uint8_t MODE_BARS = 0;  // 柱狀頻譜（Alex）
 constexpr uint8_t MODE_MODE_B = 1;  // 模式 B（暫定）（組員）
 constexpr uint8_t MODE_COUNT = 2;
-static const uint8_t MODE_PAYLOAD_SIZE[MODE_COUNT] = {48, 144};
+static const uint8_t MODE_PAYLOAD_SIZE[MODE_COUNT] = {48, 8};

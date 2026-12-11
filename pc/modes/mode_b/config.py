@@ -1,9 +1,8 @@
 
 """Mode B：多層流動音浪設定。"""
 
-# 音浪數量與取樣點數
+# 音浪數量
 LAYERS = 3
-POINT_COUNT = 48
 
 # 音訊頻率範圍
 BANDS_HZ = (
@@ -40,7 +39,7 @@ SPEED_GAIN = 2.5
 WAVE_X = 16
 CENTER_Y = 120
 AMPLITUDE = 100
-X_STEP = 6
+WAVE_WIDTH = 283  # 音浪寬度（像素）；韌體逐像素計算波形，沿用原本 48 點 × 6 像素的寬度
 LINE_WIDTH = 1
 
 # 背景與中心線顏色

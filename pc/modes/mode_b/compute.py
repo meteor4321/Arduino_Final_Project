@@ -36,22 +36,8 @@ class ModeB:
         # 動畫相位
         self.phase = 0.0
 
-        # 三層音浪的取樣位置
-        self.x = np.linspace(
-            0.0,
-            1.0,
-            cfg.POINT_COUNT
-        )
-
-        # 左右兩端逐漸收束
-        self.envelope = np.sin(
-            np.pi * self.x
-        ) ** 0.8
-
-        # 波形資料
-        self.waves = np.zeros(
-            (cfg.LAYERS, cfg.POINT_COUNT)
-        )
+        # 三層音浪的振幅（像素）；波形由韌體依相位與振幅逐像素計算（spec.wave_y）
+        self.amplitudes = np.zeros(cfg.LAYERS)
 
     def update(self, window, event, dt):
 
@@ -173,48 +159,17 @@ class ModeB:
             self.phase + speed * dt
         ) % (4.0 * np.pi)
 
-        # 5. 產生三層流動音浪
+        # 5. 三層音浪的振幅；波形形狀（頻率、相位差、兩端收束）由 spec.wave_y 用整數計算
         for k in range(cfg.LAYERS):
 
             level = self.levels[k]
 
-            amplitude = (
+            self.amplitudes[k] = (
                 cfg.BASE_AMPLITUDE
                 + cfg.MAX_AMPLITUDE * level
             ) * (
                 1.0
                 + cfg.BEAT_AMPLITUDE_GAIN * self.beat
-            )
-
-            frequency = (
-                1.5 + 0.5 * k
-            )
-
-            p = (
-                self.phase
-                + k * 1.4
-            )
-
-            wave = (
-                0.75 * np.sin(
-                    2.0 * np.pi
-                    * frequency * self.x + p
-                )
-                + 0.25 * np.sin(
-                    4.0 * np.pi * self.x
-                    - p * 0.5 + k
-                )
-            )
-
-            # 兩端收束，中心起伏
-            wave *= self.envelope
-
-            # 正規化為 -1 到 1
-            self.waves[k] = np.clip(
-                wave * amplitude
-                / cfg.AMPLITUDE,
-                -1.0,
-                1.0
             )
 
     def auto_gain(self, db, dt):
@@ -286,7 +241,8 @@ class ModeB:
     def payload(self):
 
         return spec.encode_payload(
-            self.waves
+            self.phase,
+            self.amplitudes
         )
 
     def status(self):

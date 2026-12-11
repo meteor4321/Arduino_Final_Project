@@ -38,9 +38,12 @@ def begin(gfx, view):
 
 def draw(gfx, view, payload):
 
+    phase, amps = spec.decode_payload(payload)
+
+    # 依相位與振幅逐像素計算三層音浪的座標
     current = [
         [
-            spec.segment_y(payload, k, i)
+            spec.wave_y(phase, amps[k], k, i)
             for i in range(spec.SEGMENTS)
         ]
         for k in range(spec.LAYERS)
