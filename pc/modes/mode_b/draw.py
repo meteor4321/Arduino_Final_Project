@@ -2,7 +2,7 @@
 
 COLUMN（對應韌體的 PERF_MODEB_COLUMN）為 True 時改用方案 9：每一欄在記憶體合成舊幀與新幀的顏色，
 只把有變色的列用 writeColumn 一次寫入（中間沒變色的列不超過 COLUMN_GAP 就合併）。這時反鋸齒的
-邊緣和實際的下層顏色混色，層交錯處不會有暗邊。電腦端用 python -m pc --column 開啟。
+邊緣和實際的下層顏色混色，層交錯處不會有暗邊。2026-12-11 起為預設，python -m pc --no-column 關閉。
 
 AA（對應韌體的 PERF_MODEB_AA）為 True 時開啟反鋸齒：座標用 1/8 像素，線段上下邊緣的像素
 依覆蓋率和背景混色（drawPixel），完整覆蓋的中段照舊用 fillRect。層交錯處只和背景混色，
@@ -18,7 +18,7 @@ from . import spec
 blend565_cached = lru_cache(maxsize=8192)(blend565)
 
 AA = False
-COLUMN = False
+COLUMN = True
 
 
 class View:

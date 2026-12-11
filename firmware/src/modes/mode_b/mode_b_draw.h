@@ -12,11 +12,12 @@
 #define PERF_MODEB_AA 0
 #endif
 
-// 逐欄合成（方案 9）：1＝每欄在記憶體合成舊幀與新幀，只把有變色的列用 writeColumn 一次寫入，預設 0。
+// 逐欄合成（方案 9）：1＝每欄在記憶體合成舊幀與新幀，只把有變色的列用 writeColumn 一次寫入。
+// 2026-12-11 實測有效，預設 1；0 是舊的逐段繪圖路徑。
 // 對應 Python 的 draw.py 的 COLUMN（python -m pc --column）。writeColumn 是自由函式，
 // 依 gfx 的型別在 batch_gfx.h、main.cpp、host_test/parity.cpp 各有實作。
 #ifndef PERF_MODEB_COLUMN
-#define PERF_MODEB_COLUMN 0
+#define PERF_MODEB_COLUMN 1
 #endif
 
 namespace mode_b {

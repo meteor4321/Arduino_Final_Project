@@ -175,15 +175,16 @@ def main():
     check_parity(stream, switches, shots, (("韌體與 Python 預覽逐像素一致", []),))
     # Mode B 反鋸齒與逐欄合成：Python 用對應的 draw.AA／draw.COLUMN 重跑模擬，韌體用對應的旗標編譯。
     for aa, column, name, flags in (
-        (True, False, "Mode B 反鋸齒（PERF_MODEB_AA=1）", ["-DPERF_MODEB_AA=1"]),
-        (False, True, "Mode B 逐欄合成（PERF_MODEB_COLUMN=1）", ["-DPERF_MODEB_COLUMN=1"]),
+        (True, False, "Mode B 反鋸齒（PERF_MODEB_AA=1、PERF_MODEB_COLUMN=0）", ["-DPERF_MODEB_AA=1", "-DPERF_MODEB_COLUMN=0"]),
+        (False, False, "Mode B 舊逐段繪圖（PERF_MODEB_COLUMN=0）", ["-DPERF_MODEB_COLUMN=0"]),
         (True, True, "Mode B 逐欄合成＋反鋸齒", ["-DPERF_MODEB_COLUMN=1", "-DPERF_MODEB_AA=1"]),
     ):
+        default_aa, default_column = mode_b_draw.AA, mode_b_draw.COLUMN
         mode_b_draw.AA, mode_b_draw.COLUMN = aa, column
         try:
             stream, switches, shots = simulate()
         finally:
-            mode_b_draw.AA = mode_b_draw.COLUMN = False
+            mode_b_draw.AA, mode_b_draw.COLUMN = default_aa, default_column
         check_parity(stream, switches, shots, ((name + "與 Python 預覽逐像素一致", flags),))
     print("\n全部通過。" if not failures else f"\n{len(failures)} 項失敗。")
     return 1 if failures else 0

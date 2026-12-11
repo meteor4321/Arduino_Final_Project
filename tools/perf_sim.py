@@ -77,6 +77,7 @@ class CountingCanvas(Rgb565Canvas):
 
 def mode_b_run(samples, aa=False, column=False):
     """用 Mode B 畫完整段合成音樂，回傳每幀的 (寫入像素, 呼叫次數, 真正變色像素)。"""
+    default_aa, default_column = mode_b_draw.AA, mode_b_draw.COLUMN
     mode_b_draw.AA, mode_b_draw.COLUMN = aa, column
     try:
         canvas = CountingCanvas(np)
@@ -100,7 +101,7 @@ def mode_b_run(samples, aa=False, column=False):
             prev = canvas.pixels.copy()
             rows.append((canvas.px, canvas.calls, int(diff.sum())))
     finally:
-        mode_b_draw.AA = mode_b_draw.COLUMN = False
+        mode_b_draw.AA, mode_b_draw.COLUMN = default_aa, default_column
     return np.array(rows[60:])
 
 
